@@ -1,7 +1,17 @@
-ORION VIDEO CONVERTER — v1.2, versão 28/12/2026 10:55 (somente Windows)
+ORION VIDEO CONVERTER — v1.3, versão 28/12/2026 11:10 (somente Windows)
 ==================================================================
 Melhora seus vídeos com IA, 100% no seu PC: sem upload, sem conta,
 sem telemetria, sem limite de lote. Originais nunca são alterados.
+
+NOVIDADE v1.3
+- Menu superior Arquivo / Opções / Ajuda: verificar atualizações e
+  Sobre ficam na Ajuda; tema, Automático Freya e motores nas Opções;
+  importar e pasta de saída no Arquivo (Ctrl+O importa pasta, Ctrl+Q sai)
+- Avatar da Freya sem fundo branco e animado (flutuação + brilho pulsante)
+- Sem o selo de versão ao lado do título (versão no título da janela e no Sobre)
+- Upgrade limpo: instalar a versão nova por cima substitui a antiga,
+  sem duplicar o programa no Windows, preservando suas configurações
+  e os motores de IA já baixados (não precisa baixar de novo)
 
 O QUE ELE FAZ
 - Importa vídeos soltos ou a PASTA TODA (com subpastas), lote sem limite
