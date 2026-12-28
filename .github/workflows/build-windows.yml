@@ -69,18 +69,18 @@ jobs:
             Orion-Video-Converter-Portatil.zip
           if-no-files-found: error
 
-      - name: Publicar a Release v1.5
+      - name: Publicar a Release v1.6
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.5
-          name: Orion Video Converter v1.5
+          tag_name: v1.6
+          name: Orion Video Converter v1.6
           fail_on_unmatched_files: true
           body: |
-            ## Orion Video Converter v1.5
+            ## Orion Video Converter v1.6
 
-            Novidades: **suporte a .vob e outros formatos** e **arrastar e soltar nativo do Windows** (arraste vídeos/pastas direto para a janela).
+            Novidade: **atualização silenciosa** — o app fecha o cliente, instala a nova versão sem telas e **reabre sozinho** já atualizado.
 
-            Melhora vídeos com IA 100% local no Windows: menu Arquivo/Opções/Ajuda (Atualizações e Sobre, versão só no Sobre), avatar Freya transparente animado controlando Real-ESRGAN + RIFE, upscale (normal/anime) até Full HD/2K/4K/2x/4x, denoise, nitidez, presets de cor (HDR simulado, não HDR10), dobrar FPS, áudio preservado, lote sem limite, atualização automática, todas as nuvens visíveis com aviso e upgrade limpo pelo instalador — sem senha e sem telemetria.
+            Melhora vídeos com IA 100% local no Windows: suporte a .vob e outros formatos, arrastar e soltar nativo, menu Arquivo/Opções/Ajuda (Atualizações e Sobre, versão só no Sobre), avatar Freya transparente animado controlando Real-ESRGAN + RIFE, upscale (normal/anime) até Full HD/2K/4K/2x/4x, denoise, nitidez, presets de cor (HDR simulado, não HDR10), dobrar FPS, áudio preservado, lote sem limite, todas as nuvens visíveis com aviso e upgrade limpo pelo instalador — sem senha e sem telemetria.
 
             ### Downloads
             - **Orion-Video-Converter-Instalador.exe** — instalador com atalhos e desinstalador (atualiza limpo por cima das versões anteriores).
