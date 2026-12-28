@@ -69,18 +69,18 @@ jobs:
             Orion-Video-Converter-Portatil.zip
           if-no-files-found: error
 
-      - name: Publicar a Release v1.3
+      - name: Publicar a Release v1.4
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3
-          name: Orion Video Converter v1.3
+          tag_name: v1.4
+          name: Orion Video Converter v1.4
           fail_on_unmatched_files: true
           body: |
-            ## Orion Video Converter v1.3
+            ## Orion Video Converter v1.4
 
-            Novidades: **menu Arquivo/Opções/Ajuda** (com Atualizações e Sobre), sem chip de versão, **avatar Freya transparente animado** e **upgrade limpo** pelo instalador (mesmo GUID das versões anteriores).
+            Novidade: **versão removida do título da janela** (agora aparece só no menu Ajuda → Sobre).
 
-            Melhora vídeos com IA 100% local no Windows: camada Freya controlando Real-ESRGAN + RIFE, upscale (normal/anime) até Full HD/2K/4K/2x/4x, denoise, nitidez, presets de cor (HDR simulado, não HDR10), dobrar FPS, áudio preservado, lote sem limite, atualização automática e todas as nuvens visíveis com aviso — sem senha e sem telemetria.
+            Melhora vídeos com IA 100% local no Windows: menu Arquivo/Opções/Ajuda (Atualizações e Sobre), avatar Freya transparente animado controlando Real-ESRGAN + RIFE, upscale (normal/anime) até Full HD/2K/4K/2x/4x, denoise, nitidez, presets de cor (HDR simulado, não HDR10), dobrar FPS, áudio preservado, lote sem limite, atualização automática, todas as nuvens visíveis com aviso e upgrade limpo pelo instalador — sem senha e sem telemetria.
 
             ### Downloads
             - **Orion-Video-Converter-Instalador.exe** — instalador com atalhos e desinstalador (atualiza limpo por cima das versões anteriores).
