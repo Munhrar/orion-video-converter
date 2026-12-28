@@ -1,4 +1,4 @@
-ORION VIDEO CONVERTER — versão 28/12/2026 10:30 (somente Windows)
+ORION VIDEO CONVERTER — v1.2, versão 28/12/2026 10:55 (somente Windows)
 ==================================================================
 Melhora seus vídeos com IA, 100% no seu PC: sem upload, sem conta,
 sem telemetria, sem limite de lote. Originais nunca são alterados.
@@ -33,11 +33,16 @@ COMO USAR
 5. MELHORAR VÍDEOS — resultado vai para a pasta de saída escolhida
 
 NUVEM (OneDrive, Google Drive, Dropbox, MEGA, pCloud, Proton...)
-- FUNCIONA NESTA ENTREGA: pastas sincronizadas locais são detectadas
-  automaticamente (OneDrive, Google Drive, Dropbox, MEGA, pCloud,
-  Proton Drive, Box, iCloud) e aparecem como botões ☁ para importar
-  vídeos da nuvem e para enviar o resultado de volta (a sincronização
-  do próprio serviço sobe o arquivo). Sem login extra, sem senha.
+- TODAS as nuvens aparecem sempre na tela com ícone e nome: OneDrive,
+  Google Drive, Dropbox, MEGA, pCloud, Proton Drive, Box e iCloud Drive.
+  A detectada (app instalado e logado no Windows, pasta sincronizada
+  presente) fica ativa ✓ e clicável para importar vídeos dela e enviar
+  o resultado de volta (a sincronização do próprio serviço sobe o
+  arquivo). A não instalada aparece APAGADA, com o aviso "precisa estar
+  instalada e logada no Windows para conectar" (passe o mouse ou clique
+  nela para ver o aviso). Depois de instalar/logar numa nuvem, clique
+  em "↻ Atualizar nuvens" — sem precisar reabrir o app. Sem login extra
+  dentro do Orion, sem senha.
 - OAUTH (login direto no app): estrutura preparada no código, mas NÃO
   ativo nesta entrega. Motivo honesto: Google/Microsoft/Dropbox exigem
   registrar um aplicativo próprio e obter um Client ID; sem isso não
@@ -60,7 +65,8 @@ primeira abertura ("Mais informações" → "Executar assim mesmo").
 
 LINHA DE COMANDO (opcional)
   python "Orion Video Converter.py" --entrada "D:\Videos" --resolucao "4K 3840"
-  python "Orion Video Converter.py" --nuvem        (lista nuvens detectadas)
+  python "Orion Video Converter.py" --nuvem        (todas as nuvens + status)
+  python "Orion Video Converter.py" --verificar-atualizacao
   python "Orion Video Converter.py" --instalar-motores
 
 PESQUISA QUE EMBASOU O PROJETO (recursos estudados, nada copiado)
@@ -102,3 +108,15 @@ NOVIDADE 28/12/2026 10:50 — Camada Freya (Automático)
   "Analisar primeiro vídeo") e no log, vídeo a vídeo.
 - Desligando o Automático, tudo volta ao ajuste manual de antes.
 - CLI: --freya ativa o mesmo comportamento.
+
+NOVIDADE v1.2 (28/12/2026 10:55) — Atualização automática + nuvens visíveis
+- Ao abrir, o app verifica sozinho se há versão nova no GitHub
+  (releases do repositório Munhrar/orion-video-converter), sem travar:
+  sem internet, ele simplesmente segue funcionando offline.
+- Havendo versão nova, aparece uma faixa no topo com "Baixar e instalar":
+  baixa o instalador da release com barra de progresso e abre o
+  instalador ao terminar. "Agora não" dispensa o aviso.
+- Botão "🔄 Verificar atualizações" no topo para checar na hora.
+- Nuvens: todas sempre visíveis com ícone; ativa ✓ quando instalada e
+  logada no Windows, apagada com aviso quando não instalada (ver seção
+  NUVEM acima). Botão "↻ Atualizar nuvens" re-detecta sem reabrir.

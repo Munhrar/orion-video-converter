@@ -1,11 +1,11 @@
 ; Orion Video Converter — instalador Windows (Inno Setup)
 ; Gera: Orion-Video-Converter-Instalador.exe (atalhos + desinstalador)
 #define AppNome "Orion Video Converter"
-#define AppVersao "1.1"
+#define AppVersao "1.2"
 #define AppExe "Orion Video Converter.exe"
 
 [Setup]
-AppId={{8F3A2C41-4B6D-4E9A-A1C2-7D5E9F0B3A21}
+AppId={{8F3A2C41-ORION-VIDEO-CONVERTER}
 AppName={#AppNome}
 AppVersion={#AppVersao}
 AppPublisher=Orion

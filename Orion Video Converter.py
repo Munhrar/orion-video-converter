@@ -5,14 +5,17 @@ Orion Video Converter — melhora de vídeo com IA, 100% local (Windows).
 Upscale quadro a quadro (Real-ESRGAN ncnn/Vulkan), denoise, nitidez,
 HDR simulado, FPS opcional (RIFE). Camada Freya: modo Automático que analisa
 cada vídeo e controla as duas IAs (modelo, resolução, cor, FPS).
-Sem telemetria, sem upload, sem limite de lote. Originais intactos.
+Atualização automática via GitHub Releases; nuvens sempre visíveis (as não
+instaladas aparecem apagadas, com aviso). Sem telemetria, sem upload de
+vídeo, sem limite de lote. Originais intactos.
 """
 import argparse, base64, hashlib, json, os, platform, re, shutil, subprocess
-import sys, threading, time, urllib.request, zipfile
+import sys, tempfile, threading, time, urllib.request, webbrowser, zipfile
 from pathlib import Path
 
 APP_NOME = "Orion Video Converter"
-VERSAO = "28/12/2026 10:50"
+VERSAO = "28/12/2026 10:55"
+VERSAO_APP = "1.2"  # versão da release (comparada na atualização automática)
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 MOTORES = BASE / "motores-orion-video"
 CONFIG = BASE / "orion-video-config.json"
@@ -112,10 +115,15 @@ def motores_prontos():
     return bool(ffmpeg() and realesrgan())
 
 # ---------- nuvem: pastas sincronizadas locais ----------
-def pastas_nuvem():
-    """Detecta pastas locais sincronizadas (sem login extra, sem senha)."""
-    casa = Path.home(); achadas = []
-    candidatos = [
+# Todas as nuvens aparecem sempre na interface. As detectadas (app instalado
+# e logado no Windows, pasta sincronizada presente) ficam ativas/clicáveis;
+# as demais aparecem apagadas com aviso de que precisam estar instaladas.
+NUVENS_ICONES = {"OneDrive": "☁", "Google Drive": "▲", "Dropbox": "📦",
+                 "MEGA": "Ⓜ", "pCloud": "☁", "Proton Drive": "🛡",
+                 "Box": "⬛", "iCloud Drive": "🍎"}
+def _candidatos_nuvem():
+    casa = Path.home()
+    return [
         ("OneDrive", [os.environ.get("OneDrive"), os.environ.get("OneDriveConsumer"),
                       casa / "OneDrive"]),
         ("Google Drive", [casa / "Google Drive", casa / "Meu Drive",
@@ -126,14 +134,24 @@ def pastas_nuvem():
         ("Proton Drive", [casa / "Proton Drive", casa / "ProtonDrive"]),
         ("Box", [casa / "Box"]), ("iCloud Drive", [casa / "iCloudDrive"]),
     ]
-    for nome, caminhos in candidatos:
+
+def nuvens_status():
+    """[(nome, caminho|None)] de TODAS as nuvens; None = não instalada."""
+    casa = Path.home(); resultado = []
+    for nome, caminhos in _candidatos_nuvem():
+        achado = None
         for c in caminhos:
             if c and Path(c).is_dir():
-                achadas.append((nome, Path(c))); break
-    # OneDrive corporativo: OneDrive - Empresa
+                achado = Path(c); break
+        resultado.append((nome, achado))
+    # OneDrive corporativo: OneDrive - Empresa (extra, quando existe)
     for p in casa.glob("OneDrive - *"):
-        if p.is_dir(): achadas.append((f"OneDrive ({p.name[11:]})", p))
-    return achadas
+        if p.is_dir(): resultado.append((f"OneDrive ({p.name[11:]})", p))
+    return resultado
+
+def pastas_nuvem():
+    """Só as nuvens detectadas (pasta sincronizada local, sem login extra)."""
+    return [(n, c) for n, c in nuvens_status() if c is not None]
 
 # OAuth oficial (Google Drive API / Microsoft Graph / Dropbox API): estrutura
 # preparada — exige Client ID próprio registrado pelo usuário no provedor;
@@ -145,6 +163,49 @@ OAUTH_PROVEDORES = {
     "Dropbox": "https://www.dropbox.com/oauth2/authorize (Dropbox API)",
     "MEGA/pCloud/Proton": "sem OAuth público simples p/ app desktop de terceiros — usar pasta sincronizada",
 }
+
+# ---------- atualização automática (GitHub Releases) ----------
+GITHUB_RELEASES_API = "https://api.github.com/repos/Munhrar/orion-video-converter/releases/latest"
+def _versao_tupla(txt):
+    return tuple(int(n) for n in re.findall(r"\d+", str(txt or ""))[:3]) or (0,)
+
+def verificar_atualizacao(timeout=8):
+    """Consulta a release mais nova. Nunca trava o app: offline/erro vira
+    estado 'erro' silencioso. Retorna dict com estado nova|atual|erro."""
+    try:
+        req = urllib.request.Request(GITHUB_RELEASES_API, headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"OrionVideoConverter/{VERSAO_APP}"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            dados = json.loads(r.read().decode("utf-8"))
+    except Exception as e:
+        return {"estado": "erro", "erro": str(e)}
+    tag = str(dados.get("tag_name") or "").lstrip("vV")
+    if _versao_tupla(tag) <= _versao_tupla(VERSAO_APP):
+        return {"estado": "atual", "versao": tag or VERSAO_APP}
+    assets = dados.get("assets") or []
+    instalador = next((a for a in assets if a.get("name", "").lower().endswith(".exe")
+                       and "instalador" in a.get("name", "").lower()), None) \
+        or next((a for a in assets if a.get("name", "").lower().endswith(".exe")), None)
+    return {"estado": "nova", "versao": tag,
+            "url_instalador": (instalador or {}).get("browser_download_url"),
+            "nome_instalador": (instalador or {}).get("name") or "Orion-Video-Converter-Instalador.exe",
+            "url_release": dados.get("html_url"),
+            "notas": (dados.get("body") or "").strip()}
+
+def baixar_atualizacao(url, destino, progresso=None):
+    """Baixa o instalador com progresso (0..1). Retorna o caminho baixado."""
+    destino = Path(destino); destino.parent.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(url, headers={"User-Agent": f"OrionVideoConverter/{VERSAO_APP}"})
+    with urllib.request.urlopen(req, timeout=30) as r, open(destino, "wb") as f:
+        total = int(r.headers.get("Content-Length") or 0); baixado = 0
+        while True:
+            bloco = r.read(262144)
+            if not bloco: break
+            f.write(bloco); baixado += len(bloco)
+            if progresso and total: progresso(min(baixado / total, 1.0))
+    if progresso: progresso(1.0)
+    return destino
 
 # ---------- vídeo ----------
 def sondar(video):
@@ -389,12 +450,13 @@ TEMAS = {
 def interface():
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
-    root = tk.Tk(); root.title(f"{APP_NOME} — versão {VERSAO}"); root.geometry("1120x920")
+    root = tk.Tk(); root.title(f"{APP_NOME} — versão {VERSAO}"); root.geometry("1120x950")
     root.minsize(900, 650)
     try:
         img = tk.PhotoImage(data=EMBLEMA_B64); root.iconphoto(True, img)
     except Exception: img = None
     fila, controle = [], {"pausar": False, "cancelar": False, "proc": None}
+    saida = tk.StringVar(value=str(Path.home() / "Videos" / "Orion Video Converter"))
     tema = tk.StringVar(value="Neon Espacial Orion")
     widgets_tema = []
     def T(): return TEMAS[tema.get()]
@@ -407,8 +469,11 @@ def interface():
                 elif papel == "texto": w.configure(bg=t["painel"], fg=t["texto"])
                 elif papel == "mudo": w.configure(bg=t["painel"], fg=t["mudo"])
                 elif papel == "botao": w.configure(bg=t["botao"], fg=t["texto"], activebackground=t["destaque"])
-                elif papel == "destaque": w.configure(bg=t["destaque"], fg="#ffffff")
+                elif papel == "destaque":
+                    try: w.configure(bg=t["destaque"], fg="#ffffff")
+                    except Exception: w.configure(bg=t["destaque"])  # Frame não tem fg
                 elif papel == "log": w.configure(bg=t["painel"], fg=t["texto"], insertbackground=t["texto"])
+                elif papel == "apagado": w.configure(bg=t["painel"], fg=t["mudo"])
             except Exception: pass
     def reg(w, papel): widgets_tema.append((w, papel)); return w
     def rotulo(pai, txt, papel="texto", fonte=("Segoe UI", 10), **kw):
@@ -421,16 +486,40 @@ def interface():
     if img: reg(tk.Label(topo, image=img), "painel").pack(side="left", padx=10, pady=6)
     rotulo(topo, APP_NOME, fonte=("Segoe UI", 17, "bold")).pack(side="left")
     rotulo(topo, f"  versão {VERSAO}  ", "destaque", ("Segoe UI", 9, "bold")).pack(side="left", padx=8)
+    def tooltip(widget, texto):
+        janela = [None]
+        def mostrar(_e=None):
+            if janela[0] is not None: return
+            x = widget.winfo_rootx() + 10; y = widget.winfo_rooty() + widget.winfo_height() + 4
+            janela[0] = tk.Toplevel(widget); janela[0].wm_overrideredirect(True)
+            janela[0].wm_geometry(f"+{x}+{y}")
+            tk.Label(janela[0], text=texto, font=("Segoe UI", 9), bg="#1c1830", fg="#ffffff",
+                     padx=8, pady=5, wraplength=320, justify="left").pack()
+        def esconder(_e=None):
+            if janela[0] is not None: janela[0].destroy(); janela[0] = None
+        widget.bind("<Enter>", mostrar); widget.bind("<Leave>", esconder)
+        widget.bind("<ButtonPress>", esconder)
+    btn_updates = botao(topo, "🔄 Verificar atualizações", lambda: verificar_updates(manual=True))
+    btn_updates.pack(side="right", padx=(8, 10), pady=8)
+    tooltip(btn_updates, "Procura uma versão mais nova no GitHub. Ao abrir, o app já verifica sozinho.")
     rotulo(topo, "Tema:", "mudo").pack(side="right")
     ttk.Combobox(topo, textvariable=tema, values=list(TEMAS), state="readonly", width=20).pack(side="right", padx=8)
     tema.trace_add("write", aplicar_tema)
+
+    faixa_update = reg(tk.Frame(root), "destaque")  # aparece só com versão nova
+    faixa_txt = tk.StringVar(value="")
+    reg(tk.Label(faixa_update, textvariable=faixa_txt, font=("Segoe UI", 10, "bold"),
+                 wraplength=760, justify="left"), "destaque").pack(side="left", padx=12, pady=8)
+    btn_baixar_update = botao(faixa_update, "⬇ Baixar e instalar", lambda: baixar_e_instalar_update())
+    btn_baixar_update.pack(side="right", padx=6, pady=6)
+    botao(faixa_update, "Agora não", lambda: faixa_update.pack_forget()).pack(side="right", padx=6, pady=6)
 
     corpo = reg(tk.Frame(root), "bg"); corpo.pack(fill="both", expand=True, padx=12, pady=10)
     esq = reg(tk.Frame(corpo), "painel"); esq.pack(side="left", fill="both", expand=True)
     dir_ = reg(tk.Frame(corpo, width=330), "painel"); dir_.pack(side="right", fill="y", padx=(10, 0))
 
     rotulo(esq, "Vídeos na fila (lote sem limite)", fonte=("Segoe UI", 12, "bold")).pack(anchor="w", padx=10, pady=8)
-    lista = reg(tk.Listbox(esq, font=("Segoe UI", 10), relief="flat"), "log")
+    lista = reg(tk.Listbox(esq, font=("Segoe UI", 10), relief="flat", height=7), "log")
     lista.pack(fill="both", expand=True, padx=10)
     botoes = reg(tk.Frame(esq), "painel"); botoes.pack(fill="x", padx=10, pady=8)
     def atualizar_lista():
@@ -446,30 +535,55 @@ def interface():
         title="Vídeos", filetypes=[("Vídeos", "*.mp4 *.mkv *.mov *.avi *.webm *.m4v *.wmv *.ts")]))).pack(side="left", padx=6)
     botao(botoes, "Limpar fila", lambda: (fila.clear(), atualizar_lista())).pack(side="left")
 
-    rotulo(esq, "Nuvem (pastas sincronizadas detectadas — sem login extra):", "mudo").pack(anchor="w", padx=10)
-    nuvem_frame = reg(tk.Frame(esq), "painel"); nuvem_frame.pack(fill="x", padx=10, pady=(2, 8))
+    rotulo(esq, "Nuvens — clique numa ativa para importar dela:", "mudo").pack(anchor="w", padx=10)
+    nuvem_frame = reg(tk.Frame(esq), "painel"); nuvem_frame.pack(fill="x", padx=10, pady=(2, 2))
+    AVISO_NUVEM = ("⚠ Nuvem apagada = não conectada: ela precisa estar instalada e logada "
+                   "no Windows para conectar. Instale o app da nuvem, faça login e clique "
+                   "em ↻ Atualizar nuvens.")
     def refrescar_nuvem():
         for w in nuvem_frame.winfo_children(): w.destroy()
-        achadas = pastas_nuvem()
-        if not achadas:
-            rotulo(nuvem_frame, "Nenhuma pasta de nuvem detectada (instale OneDrive/Google Drive/Dropbox/MEGA/pCloud/Proton).", "mudo", ("Segoe UI", 9)).pack(anchor="w")
-        for nome, caminho in achadas:
-            botao(nuvem_frame, f"☁ {nome}", lambda c=caminho: adicionar([c])).pack(side="left", padx=3, pady=2)
+        for i, (nome, caminho) in enumerate(nuvens_status()):
+            icone = NUVENS_ICONES.get(nome.split(" (")[0], "☁")
+            if caminho is not None:
+                b = botao(nuvem_frame, f"{icone} {nome} ✓", lambda c=caminho: adicionar([c]))
+                tooltip(b, f"{nome} conectada ({caminho}). Clique para importar os vídeos dela.")
+            else:
+                # apagada/desabilitada: Label (não Button) p/ tooltip e clique de aviso funcionarem
+                b = reg(tk.Label(nuvem_frame, text=f"{icone} {nome}\nnão instalada",
+                                 font=("Segoe UI", 9), relief="flat", padx=12, pady=5,
+                                 cursor="arrow"), "apagado")
+                aviso = f"{nome}: precisa estar instalada e logada no Windows para conectar."
+                tooltip(b, aviso)
+                b.bind("<Button-1>", lambda _e, a=aviso: (log("☁ " + a),
+                       messagebox.showinfo(APP_NOME, a + "\n\nInstale o aplicativo da nuvem, "
+                                           "faça login nele e clique em ↻ Atualizar nuvens.")))
+            b.grid(row=i // 4, column=i % 4, padx=3, pady=2, sticky="ew")
+        for col in range(4): nuvem_frame.grid_columnconfigure(col, weight=1)
+        rotulo(nuvem_frame, AVISO_NUVEM, "mudo", ("Segoe UI", 8),
+               wraplength=620, justify="left").grid(row=99, column=0, columnspan=4,
+                                                     sticky="w", padx=2, pady=(2, 4))
     refrescar_nuvem()
+    botao(esq, "↻ Atualizar nuvens", refrescar_nuvem).pack(anchor="w", padx=10, pady=(0, 8))
+    rotulo(esq, "Pasta de saída (pode ser pasta da nuvem):", "mudo").pack(anchor="w", padx=10)
+    reg(tk.Entry(esq, textvariable=saida, font=("Segoe UI", 9)), "log").pack(fill="x", padx=10)
+    saida_botoes = reg(tk.Frame(esq), "painel"); saida_botoes.pack(fill="x", padx=10, pady=(4, 8))
+    botao(saida_botoes, "Escolher saída...", lambda: (p := filedialog.askdirectory()) and saida.set(p)).pack(side="left")
+    for nome, caminho in pastas_nuvem():
+        botao(saida_botoes, f"☁ Saída: {nome}", lambda c=caminho: saida.set(str(c / "Orion Video Converter"))).pack(side="left", padx=4)
 
     # --- painel da Freya ---
     freya_auto = tk.BooleanVar(value=True)
-    painel_freya = reg(tk.Frame(dir_, relief="flat", bd=1), "painel"); painel_freya.pack(fill="x", padx=10, pady=(10, 4))
+    painel_freya = reg(tk.Frame(dir_, relief="flat", bd=1), "painel"); painel_freya.pack(fill="x", padx=10, pady=(6, 2))
     cab = reg(tk.Frame(painel_freya), "painel"); cab.pack(fill="x")
     try:
         avatar_freya = tk.PhotoImage(data=FREYA_AVATAR_B64)
-        reg(tk.Label(cab, image=avatar_freya), "painel").pack(side="left", padx=6, pady=6)
+        reg(tk.Label(cab, image=avatar_freya), "painel").pack(side="left", padx=6, pady=3)
     except Exception: avatar_freya = None
     rotulo(cab, "Freya", fonte=("Segoe UI", 13, "bold")).pack(side="left")
-    rotulo(painel_freya, "Eu analiso cada vídeo e controlo as duas IAs (Real-ESRGAN + RIFE): modelo, resolução, cor e FPS.", "mudo", ("Segoe UI", 9), wraplength=300, justify="left").pack(anchor="w", padx=8)
+    rotulo(painel_freya, "Analiso cada vídeo e controlo as duas IAs (Real-ESRGAN + RIFE).", "mudo", ("Segoe UI", 9), wraplength=300, justify="left").pack(anchor="w", padx=8)
     reg(tk.Checkbutton(painel_freya, text="✨ Automático Freya", variable=freya_auto,
-                       font=("Segoe UI", 11, "bold"), selectcolor="#7b2dff"), "texto").pack(anchor="w", padx=8, pady=4)
-    decisoes_txt = tk.StringVar(value="Importe um vídeo e clique em Analisar para eu mostrar minhas decisões. Desligue o Automático para ajustar tudo na mão abaixo.")
+                       font=("Segoe UI", 11, "bold"), selectcolor="#7b2dff"), "texto").pack(anchor="w", padx=8, pady=1)
+    decisoes_txt = tk.StringVar(value="Importe um vídeo e clique em Analisar. Desligue o Automático p/ ajustar na mão.")
     reg(tk.Label(painel_freya, textvariable=decisoes_txt, font=("Segoe UI", 9), wraplength=300, justify="left"), "texto").pack(anchor="w", padx=8)
     def analisar_primeiro():
         if not fila: decisoes_txt.set("Importe um vídeo primeiro."); return
@@ -478,16 +592,15 @@ def interface():
             txt = f"Decisões para {fila[0].name}:\n" + "\n".join("• " + m for m in motivos)
             root.after(0, lambda: decisoes_txt.set(txt)); log("🧠 Freya: " + " | ".join(motivos))
         em_thread(trabalho)
-    botao(painel_freya, "🔍 Analisar primeiro vídeo", analisar_primeiro).pack(anchor="w", padx=8, pady=6)
+    botao(painel_freya, "🔍 Analisar primeiro vídeo", analisar_primeiro).pack(anchor="w", padx=8, pady=3)
 
-    rotulo(dir_, "Melhoria (manual)", fonte=("Segoe UI", 12, "bold")).pack(anchor="w", padx=10, pady=8)
+    rotulo(dir_, "Melhoria (manual)", fonte=("Segoe UI", 12, "bold")).pack(anchor="w", padx=10, pady=4)
     resolucao = tk.StringVar(value="4K 3840"); preset = tk.StringVar(value="Preto profundo (HDR simulado)")
     anime = tk.BooleanVar(value=False); fps2x = tk.BooleanVar(value=False); usar_ia = tk.BooleanVar(value=True)
     denoise = tk.DoubleVar(value=2); nitidez = tk.DoubleVar(value=0.6)
-    saida = tk.StringVar(value=str(Path.home() / "Videos" / "Orion Video Converter"))
     def campo(txt, var, valores):
         rotulo(dir_, txt, "mudo").pack(anchor="w", padx=10)
-        ttk.Combobox(dir_, textvariable=var, values=valores, state="readonly").pack(fill="x", padx=10, pady=(0, 8))
+        ttk.Combobox(dir_, textvariable=var, values=valores, state="readonly").pack(fill="x", padx=10, pady=(0, 4))
     campo("Resolução alvo:", resolucao, list(RESOLUCOES))
     campo("Preset de cor / HDR simulado:", preset, list(PRESETS_COR))
     for txt, var in [("Upscale com IA (Real-ESRGAN)", usar_ia), ("Vídeo anime/desenho", anime),
@@ -497,18 +610,13 @@ def interface():
     for txt, var, mx in [("Redução de ruído", denoise, 6), ("Nitidez", nitidez, 1.5)]:
         rotulo(dir_, txt, "mudo").pack(anchor="w", padx=10)
         reg(tk.Scale(dir_, variable=var, from_=0, to=mx, resolution=0.1, orient="horizontal",
-                     relief="flat"), "texto").pack(fill="x", padx=10)
-    rotulo(dir_, "Pasta de saída (pode ser pasta da nuvem):", "mudo").pack(anchor="w", padx=10, pady=(8, 0))
-    reg(tk.Entry(dir_, textvariable=saida, font=("Segoe UI", 9)), "log").pack(fill="x", padx=10)
-    botao(dir_, "Escolher saída...", lambda: (p := filedialog.askdirectory()) and saida.set(p)).pack(anchor="w", padx=10, pady=6)
-    for nome, caminho in pastas_nuvem():
-        botao(dir_, f"☁ Saída: {nome}", lambda c=caminho: saida.set(str(c / "Orion Video Converter"))).pack(anchor="w", padx=10, pady=2)
-
+                     relief="flat", width=9), "texto").pack(fill="x", padx=10)
     barra = ttk.Progressbar(root, maximum=1.0); barra.pack(fill="x", padx=12)
     status = tk.StringVar(value="Pronto.")
     rotulo(root, "", "mudo").pack()  # respiro
-    tk.Label(root, textvariable=status, font=("Segoe UI", 9)).pack(anchor="w", padx=12)
-    logbox = reg(tk.Text(root, height=9, font=("Consolas", 9), relief="flat"), "log")
+    status_label = tk.Label(root, textvariable=status, font=("Segoe UI", 9))
+    status_label.pack(anchor="w", padx=12)
+    logbox = reg(tk.Text(root, height=4, font=("Consolas", 9), relief="flat"), "log")
     logbox.pack(fill="x", padx=12, pady=(4, 10))
     def log(msg):
         root.after(0, lambda: (logbox.insert("end", str(msg) + "\n"), logbox.see("end")))
@@ -538,9 +646,64 @@ def interface():
     botao(acoes, "▶ MELHORAR VÍDEOS", converter, "destaque").pack(side="left", padx=8)
     botao(acoes, "⏸ Pausar/Continuar", lambda: controle.update(pausar=not controle["pausar"])).pack(side="left")
     botao(acoes, "⏹ Cancelar", lambda: controle.update(cancelar=True)).pack(side="left", padx=8)
+    # --- atualização automática ---
+    update_info = [None]
+    def verificar_updates(manual=False):
+        btn_updates.configure(state="disabled")
+        def trabalho():
+            info = verificar_atualizacao()
+            def mostrar():
+                btn_updates.configure(state="normal")
+                if info["estado"] == "nova":
+                    update_info[0] = info
+                    faixa_txt.set(f"🔔 Versão nova disponível: v{info['versao']} "
+                                  f"(você está na v{VERSAO_APP}). Baixe e instale sem sair do app.")
+                    faixa_update.pack(fill="x", before=corpo)
+                    log(f"🔔 Atualização disponível: v{info['versao']} (atual v{VERSAO_APP}).")
+                elif info["estado"] == "atual":
+                    log(f"✓ Você já está na versão mais nova (v{VERSAO_APP}).")
+                    if manual: messagebox.showinfo(APP_NOME, f"Você já está na versão mais nova (v{VERSAO_APP}).")
+                else:  # offline/sem rede: silencioso na abertura, aviso só no manual
+                    log("Verificação de atualização: sem rede agora (tudo bem, o app funciona offline).")
+                    if manual: messagebox.showwarning(APP_NOME, "Não consegui verificar agora "
+                                                       "(sem rede?). Tente de novo com internet.")
+            root.after(0, mostrar)
+        em_thread(trabalho)
+    def baixar_e_instalar_update():
+        info = update_info[0]
+        if not info: return
+        if not info.get("url_instalador"):
+            if info.get("url_release"): webbrowser.open(info["url_release"])
+            return
+        btn_baixar_update.configure(state="disabled")
+        destino = Path(tempfile.gettempdir()) / info["nome_instalador"]
+        def trabalho():
+            try:
+                log(f"⬇ Baixando atualização v{info['versao']}...")
+                baixar_atualizacao(info["url_instalador"], destino,
+                                   lambda p: root.after(0, lambda: (barra.configure(value=p),
+                                        status.set(f"Baixando atualização: {int(p * 100)}%"))))
+                log(f"✅ Atualização baixada: {destino}. Abrindo o instalador...")
+                root.after(0, lambda: status.set("Atualização baixada — instalador aberto."))
+                if platform.system() == "Windows": os.startfile(destino)  # noqa: S606
+                else: subprocess.Popen(["xdg-open", str(destino)])
+            except Exception as e:
+                log(f"⚠ Falha ao baixar atualização: {e}")
+                root.after(0, lambda: messagebox.showwarning(APP_NOME,
+                           "Não consegui baixar a atualização agora. Verifique a internet e tente de novo."))
+            finally:
+                root.after(0, lambda: btn_baixar_update.configure(state="normal"))
+        em_thread(trabalho)
+    # rodapé sempre visível (barra/status/log/ações ancorados embaixo)
+    for w in (barra, status_label, logbox, acoes): w.pack_forget()
+    acoes.pack(side="bottom", fill="x", padx=12, pady=(0, 12), before=corpo)
+    logbox.pack(side="bottom", fill="x", padx=12, pady=(4, 10), before=corpo)
+    status_label.pack(side="bottom", anchor="w", padx=12, before=corpo)
+    barra.pack(side="bottom", fill="x", padx=12, before=corpo)
     aplicar_tema()
-    log(f"{APP_NOME} versão {VERSAO}. Motores: {'instalados ✓' if motores_prontos() else 'clique em Instalar motores'}.")
-    log("Nuvem detectada: " + (", ".join(n for n, _ in pastas_nuvem()) or "nenhuma pasta sincronizada"))
+    log(f"{APP_NOME} versão {VERSAO} (v{VERSAO_APP}). Motores: {'instalados ✓' if motores_prontos() else 'clique em Instalar motores'}.")
+    log("Nuvens conectadas: " + (", ".join(n for n, _ in pastas_nuvem()) or "nenhuma — as apagadas precisam estar instaladas e logadas no Windows"))
+    root.after(1500, lambda: verificar_updates(manual=False))  # checa ao abrir, sem travar
     root.mainloop()
 
 def main():
@@ -554,10 +717,19 @@ def main():
     ap.add_argument("--freya", action="store_true", help="Automático Freya: analisa cada vídeo e controla as duas IAs")
     ap.add_argument("--denoise", type=float, default=2); ap.add_argument("--nitidez", type=float, default=0.6)
     ap.add_argument("--instalar-motores", action="store_true")
-    ap.add_argument("--nuvem", action="store_true", help="lista pastas de nuvem detectadas")
+    ap.add_argument("--nuvem", action="store_true", help="lista todas as nuvens e quais estão conectadas")
+    ap.add_argument("--verificar-atualizacao", action="store_true", help="verifica se há versão nova no GitHub")
     args = ap.parse_args()
     if args.nuvem:
-        for nome, caminho in pastas_nuvem(): print(f"{nome}: {caminho}")
+        for nome, caminho in nuvens_status():
+            print(f"{nome}: {caminho}" if caminho else
+                  f"{nome}: não instalada (precisa estar instalada e logada no Windows para conectar)")
+        return
+    if args.verificar_atualizacao:
+        info = verificar_atualizacao()
+        print({"nova": f"Versão nova disponível: v{info.get('versao')} (atual v{VERSAO_APP}) — {info.get('url_instalador') or info.get('url_release')}",
+               "atual": f"Você já está na versão mais nova (v{VERSAO_APP}).",
+               "erro": "Não consegui verificar (sem rede?)."}[info["estado"]])
         return
     if args.instalar_motores: instalar_motores(); return
     if args.entrada:
