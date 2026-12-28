@@ -1,7 +1,7 @@
 ; Orion Video Converter — instalador Windows (Inno Setup)
 ; Gera: Orion-Video-Converter-Instalador.exe (atalhos + desinstalador)
 #define AppNome "Orion Video Converter"
-#define AppVersao "1.5"
+#define AppVersao "1.6"
 #define AppExe "Orion Video Converter.exe"
 
 [Setup]
@@ -28,9 +28,13 @@ UsePreviousGroup=yes
 UsePreviousTasks=yes
 DirExistsWarning=no
 CloseApplications=yes
+CloseApplicationsFilter={#AppExe}
+; RestartApplications fica "no" de propósito: quem reabre o cliente ao
+; final da atualização silenciosa é a entrada [Run] com Check: WizardSilent
+; (relançar pelos dois caminhos abriria duas cópias do programa).
 RestartApplications=no
 UninstallDisplayName={#AppNome}
-VersionInfoVersion=1.5.0.0
+VersionInfoVersion=1.6.0.0
 ; Config (orion-video-config.json) e motores (motores-orion-video) ficam na
 ; pasta do app e NÃO são apagados no upgrade: só exe/logo/LEIA-ME são trocados.
 
@@ -49,5 +53,10 @@ Source: "LEIA-ME.txt"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{group}\{#AppNome}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\logo.ico"
 Name: "{autodesktop}\{#AppNome}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\logo.ico"; Tasks: desktopicon
 
+; Atualização silenciosa (/VERYSILENT ...): o app dispara este instalador,
+; fecha para liberar o .exe, a instalação roda sem telas e a segunda entrada
+; abaixo reabre sozinha o cliente novo ao finalizar. Na instalação manual
+; (com telas), vale a primeira entrada: caixa "Abrir" marcada no final.
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "Abrir o {#AppNome}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "Abrir o {#AppNome}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: WizardSilent

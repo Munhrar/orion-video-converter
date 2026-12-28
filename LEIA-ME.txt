@@ -1,7 +1,17 @@
-ORION VIDEO CONVERTER — v1.5, versão 28/12/2026 12:05 (somente Windows)
+ORION VIDEO CONVERTER — v1.6, versão 28/12/2026 12:10 (somente Windows)
 ==================================================================
 Melhora seus vídeos com IA, 100% no seu PC: sem upload, sem conta,
 sem telemetria, sem limite de lote. Originais nunca são alterados.
+
+NOVIDADE v1.6
+- ATUALIZAÇÃO SILENCIOSA completa: ao clicar em "Atualizar agora", o app
+  baixa o instalador da versão nova, FECHA sozinho, instala SEM TELAS
+  (nada de clicar em Avançar) e REABRE sozinho já atualizado. Suas
+  configurações e os motores de IA já baixados são preservados, e a
+  versão antiga é substituída sem duplicar o programa no Windows.
+  Se houver uma conversão rodando, ele avisa antes de fechar.
+  (O Windows SmartScreen pode avisar na primeira vez, por o instalador
+  não ter assinatura paga: "Mais informações" → "Executar assim mesmo".)
 
 NOVIDADE v1.5
 - Suporte a .vob (DVD) e mais formatos: .m2ts, .mts, .flv, .3gp,

@@ -5,7 +5,8 @@ Orion Video Converter — melhora de vídeo com IA, 100% local (Windows).
 Upscale quadro a quadro (Real-ESRGAN ncnn/Vulkan), denoise, nitidez,
 HDR simulado, FPS opcional (RIFE). Camada Freya: modo Automático que analisa
 cada vídeo e controla as duas IAs (modelo, resolução, cor, FPS).
-Atualização automática via GitHub Releases; nuvens sempre visíveis (as não
+Atualização silenciosa via GitHub Releases (fecha, instala sem telas e
+reabre sozinho); nuvens sempre visíveis (as não
 instaladas aparecem apagadas, com aviso). Sem telemetria, sem upload de
 vídeo, sem limite de lote. Originais intactos.
 """
@@ -14,8 +15,8 @@ import sys, tempfile, threading, time, urllib.request, webbrowser, zipfile
 from pathlib import Path
 
 APP_NOME = "Orion Video Converter"
-VERSAO = "28/12/2026 12:05"
-VERSAO_APP = "1.5"  # versão da release (comparada na atualização automática)
+VERSAO = "28/12/2026 12:10"
+VERSAO_APP = "1.6"  # versão da release (comparada na atualização automática)
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 MOTORES = BASE / "motores-orion-video"
 CONFIG = BASE / "orion-video-config.json"
@@ -209,6 +210,42 @@ def baixar_atualizacao(url, destino, progresso=None):
             if progresso and total: progresso(min(baixado / total, 1.0))
     if progresso: progresso(1.0)
     return destino
+
+# Instalação silenciosa (Inno Setup): sem telas, sem reiniciar o Windows,
+# fechando o cliente aberto que trave o .exe. Quem reabre o app ao final é
+# a entrada [Run] do instalador.iss (Check: WizardSilent) — por isso NÃO
+# usamos /RESTARTAPPLICATIONS aqui (evita abrir duas cópias).
+ARGS_INSTALADOR_SILENCIOSO = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+                              "/SP-", "/NOCANCEL", "/CLOSEAPPLICATIONS",
+                              "/FORCECLOSEAPPLICATIONS"]
+
+def comando_atualizacao_silenciosa(instalador):
+    """Monta o comando do instalador silencioso, validando o arquivo baixado
+    (existe, não está vazio e é um executável Windows de verdade — cabeçalho
+    MZ; protege contra página de erro HTML baixada no lugar do .exe)."""
+    instalador = Path(instalador)
+    if not instalador.is_file() or instalador.stat().st_size < 1024:
+        raise RuntimeError("instalador baixado inválido ou incompleto")
+    with open(instalador, "rb") as f:
+        if f.read(2) != b"MZ":
+            raise RuntimeError("o arquivo baixado não é um instalador Windows")
+    log_inst = Path(tempfile.gettempdir()) / "orion-video-converter-atualizacao.log"
+    return [str(instalador), *ARGS_INSTALADOR_SILENCIOSO, f"/LOG={log_inst}"]
+
+def iniciar_atualizacao_silenciosa(instalador):
+    """Dispara o instalador silencioso desvinculado deste processo, para o
+    app poder fechar logo em seguida e liberar o .exe para substituição.
+    Config e motores na pasta do app são preservados pelo instalador
+    (upgrade limpo, mesmo AppId/GUID). Retorna o Popen do instalador."""
+    if platform.system() != "Windows":
+        raise RuntimeError("atualização silenciosa só no Windows")
+    cmd = comando_atualizacao_silenciosa(instalador)
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | \
+        getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    return subprocess.Popen(cmd, cwd=tempfile.gettempdir(),
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, close_fds=True,
+                            creationflags=flags)
 
 # ---------- vídeo ----------
 def sondar(video):
@@ -590,7 +627,7 @@ def interface():
     faixa_txt = tk.StringVar(value="")
     reg(tk.Label(faixa_update, textvariable=faixa_txt, font=("Segoe UI", 10, "bold"),
                  wraplength=760, justify="left"), "destaque").pack(side="left", padx=12, pady=8)
-    btn_baixar_update = botao(faixa_update, "⬇ Baixar e instalar", lambda: baixar_e_instalar_update())
+    btn_baixar_update = botao(faixa_update, "⬇ Atualizar agora", lambda: baixar_e_instalar_update())
     btn_baixar_update.pack(side="right", padx=6, pady=6)
     botao(faixa_update, "Agora não", lambda: faixa_update.pack_forget()).pack(side="right", padx=6, pady=6)
 
@@ -774,7 +811,8 @@ def interface():
                 if info["estado"] == "nova":
                     update_info[0] = info
                     faixa_txt.set(f"🔔 Versão nova disponível: v{info['versao']} "
-                                  f"(você está na v{VERSAO_APP}). Baixe e instale sem sair do app.")
+                                  f"(você está na v{VERSAO_APP}). Ao atualizar, o app fecha, "
+                                  "instala sem telas e reabre sozinho na versão nova.")
                     faixa_update.pack(fill="x", before=corpo)
                     log(f"🔔 Atualização disponível: v{info['versao']} (atual v{VERSAO_APP}).")
                 elif info["estado"] == "atual":
@@ -792,24 +830,53 @@ def interface():
         if not info.get("url_instalador"):
             if info.get("url_release"): webbrowser.open(info["url_release"])
             return
+        proc = controle.get("proc")
+        if proc is not None and proc.poll() is None and not messagebox.askyesno(
+                APP_NOME, "Há uma conversão em andamento. Atualizar agora fecha "
+                "o programa e interrompe essa conversão (os vídeos já prontos "
+                "ficam salvos e o lote pula os feitos ao rodar de novo).\n\n"
+                "Fechar e atualizar silenciosamente?"):
+            return
         btn_baixar_update.configure(state="disabled")
-        destino = Path(tempfile.gettempdir()) / info["nome_instalador"]
+        versao_segura = re.sub(r"[^0-9A-Za-z.-]", "", str(info["versao"])) or "nova"
+        destino = Path(tempfile.gettempdir()) / \
+            f"Orion-Video-Converter-Atualizacao-{versao_segura}.exe"
+        def fechar_para_atualizar():
+            # Libera o .exe p/ o instalador substituir; ele reabre o app novo.
+            controle.update(cancelar=True)
+            try:
+                p = controle.get("proc")
+                if p is not None and p.poll() is None: p.terminate()
+            except Exception: pass
+            try: root.destroy()
+            except Exception: pass
+            os._exit(0)
         def trabalho():
+            sucesso = False
             try:
                 log(f"⬇ Baixando atualização v{info['versao']}...")
                 baixar_atualizacao(info["url_instalador"], destino,
                                    lambda p: root.after(0, lambda: (barra.configure(value=p),
                                         status.set(f"Baixando atualização: {int(p * 100)}%"))))
-                log(f"✅ Atualização baixada: {destino}. Abrindo o instalador...")
-                root.after(0, lambda: status.set("Atualização baixada — instalador aberto."))
-                if platform.system() == "Windows": os.startfile(destino)  # noqa: S606
-                else: subprocess.Popen(["xdg-open", str(destino)])
+                if platform.system() == "Windows":
+                    log("🔄 Instalando silenciosamente: o programa vai fechar "
+                        "e reabrir sozinho já na versão nova...")
+                    root.after(0, lambda: status.set(
+                        "Instalando atualização — o programa fecha e reabre sozinho..."))
+                    iniciar_atualizacao_silenciosa(destino)
+                    sucesso = True
+                    root.after(600, fechar_para_atualizar)
+                else:  # fora do Windows (desenvolvimento): só abre o arquivo
+                    log(f"✅ Atualização baixada: {destino}.")
+                    subprocess.Popen(["xdg-open", str(destino)])
             except Exception as e:
-                log(f"⚠ Falha ao baixar atualização: {e}")
+                log(f"⚠ Falha ao baixar/instalar atualização: {e}")
                 root.after(0, lambda: messagebox.showwarning(APP_NOME,
-                           "Não consegui baixar a atualização agora. Verifique a internet e tente de novo."))
+                           "Não consegui baixar/instalar a atualização agora. "
+                           "Verifique a internet e tente de novo."))
             finally:
-                root.after(0, lambda: btn_baixar_update.configure(state="normal"))
+                if not sucesso:
+                    root.after(0, lambda: btn_baixar_update.configure(state="normal"))
         em_thread(trabalho)
 
     # --- menu superior ---
@@ -833,9 +900,10 @@ def interface():
                  "🧠 Freya controla as duas IAs: Real-ESRGAN (upscale até 4K) "
                  "e RIFE (dobrar FPS). Presets de cor com HDR simulado, "
                  "lote sem limite e nuvens por pastas sincronizadas.\n\n"
-                 "Atualizar pelo instalador substitui a versão antiga pela nova "
-                 "(sem duplicar no Windows), preservando suas configurações "
-                 "e os motores já baixados.\n\n"
+                 "A atualização é silenciosa: o programa fecha, instala a "
+                 "versão nova sem telas e reabre sozinho, substituindo a "
+                 "antiga (sem duplicar no Windows) e preservando suas "
+                 "configurações e os motores já baixados.\n\n"
                  "Sem telemetria, sem upload: seus vídeos não saem do PC.")
         tk.Label(jan, text=texto, font=("Segoe UI", 10), bg=t["painel"], fg=t["texto"],
                  wraplength=410, justify="left").pack(padx=18)
