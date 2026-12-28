@@ -1,0 +1,93 @@
+ORION VIDEO CONVERTER — versão 28/12/2026 10:30 (somente Windows)
+==================================================================
+Melhora seus vídeos com IA, 100% no seu PC: sem upload, sem conta,
+sem telemetria, sem limite de lote. Originais nunca são alterados.
+
+O QUE ELE FAZ
+- Importa vídeos soltos ou a PASTA TODA (com subpastas), lote sem limite
+- Upscale com IA quadro a quadro (Real-ESRGAN na sua placa de vídeo):
+  Full HD / 2K / 4K / 2x / 4x, modelo normal ou anime
+- Redução de ruído (denoise) e nitidez ajustáveis
+- Presets de cor: Cinema, Vivo, Preto profundo (HDR simulado),
+  HDR vivo, Noite limpa
+- Dobrar FPS com IA (RIFE): 24→48, 30→60 etc.
+- Áudio original preservado; pausa/cancelar; pula vídeo já feito
+
+AVISO HONESTO SOBRE "HDR"
+É HDR SIMULADO por tratamento de cor (pretos profundos, contraste,
+cor viva). Não é HDR de verdade gravado pela câmera nem gera arquivo
+HDR10/Dolby Vision. Visualmente fica próximo, mas não é a mesma coisa.
+
+AVISO HONESTO SOBRE TEMPO
+Upscale com IA é quadro a quadro. Na RTX 2060, conte alguns quadros
+por segundo: um vídeo de 1 minuto em 1080p→4K pode levar de vários
+minutos a dezenas de minutos. O app mostra estimativa antes de começar.
+Para testar rápido, use um clipe curto primeiro.
+
+COMO USAR
+1. Abra "Orion Video Converter.py" (ou o .exe/instalador, quando gerado)
+2. Clique em "Instalar motores" na primeira vez (baixa de fontes
+   oficiais com conferência SHA-256; ~500 MB no total com o RIFE)
+3. IMPORTAR PASTA TODA ou Adicionar vídeos
+4. Escolha resolução, preset de cor e ajustes
+5. MELHORAR VÍDEOS — resultado vai para a pasta de saída escolhida
+
+NUVEM (OneDrive, Google Drive, Dropbox, MEGA, pCloud, Proton...)
+- FUNCIONA NESTA ENTREGA: pastas sincronizadas locais são detectadas
+  automaticamente (OneDrive, Google Drive, Dropbox, MEGA, pCloud,
+  Proton Drive, Box, iCloud) e aparecem como botões ☁ para importar
+  vídeos da nuvem e para enviar o resultado de volta (a sincronização
+  do próprio serviço sobe o arquivo). Sem login extra, sem senha.
+- OAUTH (login direto no app): estrutura preparada no código, mas NÃO
+  ativo nesta entrega. Motivo honesto: Google/Microsoft/Dropbox exigem
+  registrar um aplicativo próprio e obter um Client ID; sem isso não
+  há login oficial possível. MEGA/pCloud/Proton não oferecem OAuth
+  público simples para app desktop de terceiros. Quando houver Client
+  ID registrado, o login será no navegador e o token ficará guardado
+  localmente — senha nunca é pedida nem armazenada pelo app.
+
+INSTALADOR WINDOWS (.exe)
+Arquivos prontos na pasta do projeto:
+- instalador.iss (Inno Setup: atalho área de trabalho/menu iniciar,
+  desinstalador, ícone Emblema Orion 3)
+- .github/workflows/build-windows.yml (GitHub Actions windows-2022:
+  PyInstaller gera o .exe, Inno Setup gera o instalador, publica
+  release com instalador + zip portátil)
+Para gerar: subir o projeto para um repositório no GitHub e disparar
+o workflow manualmente (Actions → Build Windows + Instalador).
+Sem assinatura digital paga, o Windows SmartScreen pode avisar na
+primeira abertura ("Mais informações" → "Executar assim mesmo").
+
+LINHA DE COMANDO (opcional)
+  python "Orion Video Converter.py" --entrada "D:\Videos" --resolucao "4K 3840"
+  python "Orion Video Converter.py" --nuvem        (lista nuvens detectadas)
+  python "Orion Video Converter.py" --instalar-motores
+
+PESQUISA QUE EMBASOU O PROJETO (recursos estudados, nada copiado)
+Open source:
+- Video2X — GUI de upscale+interpolação com Real-ESRGAN/Real-CUGAN/RIFE
+  via Vulkan: https://www.videoupscalerai.io/blog/best-open-source-video-upscaler
+- Real-ESRGAN (BSD-3) — modelos x4plus/anime, ncnn/Vulkan portátil:
+  https://github.com/paradoxdreamer/video-upscaler/blob/HEAD/docs/AI_MODELS.md
+- REAL Video Enhancer — upscale/interpolação/denoise, NCNN p/ GPU modesta:
+  https://aitoolsforsolos.com/best-ai-video-upscalers/
+- RIFE ncnn Vulkan (MIT) — interpolação de quadros portátil p/ Windows:
+  https://github.com/nihui/rife-ncnn-vulkan
+- FrameScale/QualityScaler — denoise+upscale+FPS locais, sem marca d'água
+Comerciais (só referência de recursos):
+- Topaz Video — modelos especialistas (upscale, denoise Nyx, faces Iris,
+  interpolação Apollo/Chronos), referência de qualidade, assinatura cara:
+  https://videoconverter.wondershare.com/ai-video-enhancer-tips/topaz-video-enhance-ai.html
+- Wondershare UniConverter — lote, 4K, face/anime/noite, denoise, cor,
+  interpolação: https://videoconverter.wondershare.com/ai-tools/video-enhancer-for-windows.html
+- CapCut/Canva — melhora rápida p/ rede social, 4K limpo atrás de plano pago:
+  https://stillmore.studio/blog/best-free-ai-video-upscaler
+Conclusão da pesquisa aplicada aqui: Real-ESRGAN ncnn + RIFE ncnn +
+FFmpeg é a combinação livre que roda bem numa RTX 2060 de 6 GB, igual
+aos projetos abertos mais recomendados; o que os pagos têm a mais são
+modelos temporais próprios (menos tremulação entre quadros) — limitação
+conhecida do upscale quadro a quadro, declarada sem maquiagem.
+
+LICENÇAS DOS MOTORES
+Real-ESRGAN BSD-3-Clause; RIFE ncnn MIT; FFmpeg LGPL/GPL (build gyan.dev).
+Código do Orion Video Converter: original, feito para o Daniel.
