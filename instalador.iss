@@ -5,7 +5,7 @@
 #define AppExe "Orion Video Converter.exe"
 
 [Setup]
-AppId={{8F3A2C41-ORION-VIDEO-CONVERTER}
+AppId={{8F3A2C41-4B6D-4E9A-A1C2-7D5E9F0B3A21}
 AppName={#AppNome}
 AppVersion={#AppVersao}
 AppPublisher=Orion
