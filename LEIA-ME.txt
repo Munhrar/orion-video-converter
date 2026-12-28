@@ -1,7 +1,19 @@
-ORION VIDEO CONVERTER — v1.4, versão 28/12/2026 11:25 (somente Windows)
+ORION VIDEO CONVERTER — v1.5, versão 28/12/2026 12:05 (somente Windows)
 ==================================================================
 Melhora seus vídeos com IA, 100% no seu PC: sem upload, sem conta,
 sem telemetria, sem limite de lote. Originais nunca são alterados.
+
+NOVIDADE v1.5
+- Suporte a .vob (DVD) e mais formatos: .m2ts, .mts, .flv, .3gp,
+  .ogv e .rmvb, além dos que já tinha (.mp4, .mkv, .mov, .avi,
+  .webm, .m4v, .mpg/.mpeg, .wmv, .ts) — na importação, no seletor
+  de arquivos e na conversão
+- ARRASTAR E SOLTAR: solte vídeos ou pastas direto em qualquer
+  lugar da janela (área tracejada "ARRASTE E SOLTE" na tela).
+  Usa o mecanismo nativo do Windows, sem instalar nada extra.
+  Se o Windows bloquear o arrastar (acontece quando o programa roda
+  como administrador e o Explorer não), abra o Orion normalmente,
+  sem "Executar como administrador"
 
 NOVIDADE v1.4
 - Título da janela limpo: só "Orion Video Converter", sem versão

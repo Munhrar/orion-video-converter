@@ -1,7 +1,7 @@
 ; Orion Video Converter — instalador Windows (Inno Setup)
 ; Gera: Orion-Video-Converter-Instalador.exe (atalhos + desinstalador)
 #define AppNome "Orion Video Converter"
-#define AppVersao "1.4"
+#define AppVersao "1.5"
 #define AppExe "Orion Video Converter.exe"
 
 [Setup]
@@ -30,7 +30,7 @@ DirExistsWarning=no
 CloseApplications=yes
 RestartApplications=no
 UninstallDisplayName={#AppNome}
-VersionInfoVersion=1.4.0.0
+VersionInfoVersion=1.5.0.0
 ; Config (orion-video-config.json) e motores (motores-orion-video) ficam na
 ; pasta do app e NÃO são apagados no upgrade: só exe/logo/LEIA-ME são trocados.
 
