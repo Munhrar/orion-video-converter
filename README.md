@@ -1,8 +1,4 @@
-<p align="center">
-  <img src="logo.png" alt="Orion Video Converter" width="220">
-</p>
-
-<h1 align="center">Orion Video Converter</h1>
+<img src="banner.png" width="100%">
 
 <p align="center"><strong>Melhora vídeos com IA 100% local no Windows</strong> — upscale quadro a quadro até 2K/4K, HDR simulado, dobrar FPS, lote sem limite e nuvens sincronizadas.<br>Nada sai do seu PC: sem conta, sem assinatura, sem telemetria.</p>
 
