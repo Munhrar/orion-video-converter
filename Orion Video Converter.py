@@ -15,8 +15,8 @@ import sys, tempfile, threading, time, urllib.request, webbrowser, zipfile
 from pathlib import Path
 
 APP_NOME = "Orion Video Converter"
-VERSAO = "28/12/2026 12:10"
-VERSAO_APP = "1.6"  # versão da release (comparada na atualização automática)
+VERSAO = "28/12/2026 12:45"
+VERSAO_APP = "1.7"  # versão da release (comparada na atualização automática)
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 MOTORES = BASE / "motores-orion-video"
 CONFIG = BASE / "orion-video-config.json"
@@ -597,6 +597,7 @@ def interface():
                     except Exception: w.configure(bg=t["destaque"])  # Frame não tem fg
                 elif papel == "log": w.configure(bg=t["painel"], fg=t["texto"], insertbackground=t["texto"])
                 elif papel == "apagado": w.configure(bg=t["painel"], fg=t["mudo"])
+                elif papel == "bg_texto": w.configure(bg=t["bg"], fg=t["texto"])
             except Exception: pass
     def reg(w, papel): widgets_tema.append((w, papel)); return w
     def rotulo(pai, txt, papel="texto", fonte=("Segoe UI", 10), **kw):
@@ -752,8 +753,18 @@ def interface():
         rotulo(dir_, txt, "mudo").pack(anchor="w", padx=10)
         reg(tk.Scale(dir_, variable=var, from_=0, to=mx, resolution=0.1, orient="horizontal",
                      relief="flat", width=9), "texto").pack(fill="x", padx=10)
-    barra = ttk.Progressbar(root, maximum=1.0); barra.pack(fill="x", padx=12)
+    barra_frame = reg(tk.Frame(root), "bg"); barra_frame.pack(fill="x", padx=12)
+    barra = ttk.Progressbar(barra_frame, maximum=1.0)
+    barra.pack(side="left", fill="x", expand=True)
+    pct_var = tk.StringVar(value="0%")
+    pct_label = reg(tk.Label(barra_frame, textvariable=pct_var, width=6,
+                             font=("Segoe UI", 11, "bold"), anchor="e"), "bg_texto")
+    pct_label.pack(side="right", padx=(8, 0))
     status = tk.StringVar(value="Pronto.")
+    def definir_progresso(p, rotulo=None):
+        p = max(0.0, min(1.0, float(p or 0)))
+        barra.configure(value=p); pct_var.set(f"{round(p * 100)}%")
+        if rotulo: status.set(f"{rotulo}: {round(p * 100)}%")
     rotulo(root, "", "mudo").pack()  # respiro
     status_label = tk.Label(root, textvariable=status, font=("Segoe UI", 9))
     status_label.pack(anchor="w", padx=12)
@@ -768,7 +779,7 @@ def interface():
     def em_thread(fn):
         threading.Thread(target=fn, daemon=True).start()
     def instalar():
-        try: instalar_motores(log, lambda p: root.after(0, lambda: barra.configure(value=p)))
+        try: instalar_motores(log, lambda p: root.after(0, lambda p=p: definir_progresso(p, "Baixando motores")))
         except Exception as e: log(f"⚠ Falha ao instalar motores: {e}")
     def converter():
         if not fila: messagebox.showinfo(APP_NOME, "Importe vídeos primeiro."); return
@@ -781,7 +792,7 @@ def interface():
             log(f"Estimativa honesta p/ 1º vídeo na RTX 2060: {estimativa(sondar(v), opcoes())} "
                 "(upscale IA é quadro a quadro; vídeo longo leva tempo).")
         em_thread(lambda: processar_lote(list(fila), saida.get(), opcoes(), log,
-                  lambda p: root.after(0, lambda: barra.configure(value=p)), controle))
+                  lambda p: root.after(0, lambda p=p: definir_progresso(p, "Convertendo")), controle))
     acoes = reg(tk.Frame(root), "bg"); acoes.pack(fill="x", padx=12, pady=(0, 12))
     botao(acoes, "⬇ Instalar motores", lambda: em_thread(instalar)).pack(side="left")
     botao(acoes, "▶ MELHORAR VÍDEOS", converter, "destaque").pack(side="left", padx=8)
@@ -856,8 +867,7 @@ def interface():
             try:
                 log(f"⬇ Baixando atualização v{info['versao']}...")
                 baixar_atualizacao(info["url_instalador"], destino,
-                                   lambda p: root.after(0, lambda: (barra.configure(value=p),
-                                        status.set(f"Baixando atualização: {int(p * 100)}%"))))
+                                   lambda p: root.after(0, lambda p=p: definir_progresso(p, "Baixando atualização")))
                 if platform.system() == "Windows":
                     log("🔄 Instalando silenciosamente: o programa vai fechar "
                         "e reabrir sozinho já na versão nova...")
@@ -954,11 +964,11 @@ def interface():
     root.bind("<Control-o>", lambda _e: (p := filedialog.askdirectory(title="Pasta com vídeos")) and adicionar([p]))
     root.bind("<Control-q>", lambda _e: root.destroy())
     # rodapé sempre visível (barra/status/log/ações ancorados embaixo)
-    for w in (barra, status_label, logbox, acoes): w.pack_forget()
+    for w in (barra_frame, status_label, logbox, acoes): w.pack_forget()
     acoes.pack(side="bottom", fill="x", padx=12, pady=(0, 12), before=corpo)
     logbox.pack(side="bottom", fill="x", padx=12, pady=(4, 10), before=corpo)
     status_label.pack(side="bottom", anchor="w", padx=12, before=corpo)
-    barra.pack(side="bottom", fill="x", padx=12, before=corpo)
+    barra_frame.pack(side="bottom", fill="x", padx=12, before=corpo)
     aplicar_tema()
     log(f"{APP_NOME} versão {VERSAO} (v{VERSAO_APP}). Motores: {'instalados ✓' if motores_prontos() else 'clique em Instalar motores'}.")
     log("Nuvens conectadas: " + (", ".join(n for n, _ in pastas_nuvem()) or "nenhuma — as apagadas precisam estar instaladas e logadas no Windows"))

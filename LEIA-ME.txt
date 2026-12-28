@@ -1,7 +1,12 @@
-ORION VIDEO CONVERTER — v1.6, versão 28/12/2026 12:10 (somente Windows)
+ORION VIDEO CONVERTER — v1.7, versão 28/12/2026 12:45 (somente Windows)
 ==================================================================
 Melhora seus vídeos com IA, 100% no seu PC: sem upload, sem conta,
 sem telemetria, sem limite de lote. Originais nunca são alterados.
+
+NOVIDADE v1.7
+- CONTADOR DE PORCENTAGEM junto da barra de progresso: conversão do
+  lote, download dos motores e download da atualização mostram o %
+  em número grande ao lado da barra (0% a 100%).
 
 NOVIDADE v1.6
 - ATUALIZAÇÃO SILENCIOSA completa: ao clicar em "Atualizar agora", o app
