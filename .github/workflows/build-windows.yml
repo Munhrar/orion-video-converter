@@ -69,16 +69,16 @@ jobs:
             Orion-Video-Converter-Portatil.zip
           if-no-files-found: error
 
-      - name: Publicar a Release v1.1
+      - name: Publicar a Release v1.2
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1
-          name: Orion Video Converter v1.1
+          tag_name: v1.2
+          name: Orion Video Converter v1.2
           fail_on_unmatched_files: true
           body: |
-            ## Orion Video Converter v1.1
+            ## Orion Video Converter v1.2
 
-            Novidade: **camada Freya**, com avatar controlando os motores Real-ESRGAN + RIFE (versão 28/12/2026 10:50).
+            Novidades: **atualização automática** e **todas as nuvens visíveis com aviso**, além da camada Freya (avatar controlando Real-ESRGAN + RIFE).
 
             Melhora vídeos com IA 100% local no Windows: upscale Real-ESRGAN (normal/anime) até Full HD/2K/4K/2x/4x, denoise, nitidez, presets de cor (HDR simulado, não HDR10), dobrar FPS com RIFE, áudio preservado, lote sem limite e nuvens por pastas sincronizadas — sem senha e sem telemetria.
 
