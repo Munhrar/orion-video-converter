@@ -14,8 +14,8 @@ import sys, tempfile, threading, time, urllib.request, webbrowser, zipfile
 from pathlib import Path
 
 APP_NOME = "Orion Video Converter"
-VERSAO = "28/12/2026 11:10"
-VERSAO_APP = "1.3"  # versão da release (comparada na atualização automática)
+VERSAO = "28/12/2026 11:25"
+VERSAO_APP = "1.4"  # versão da release (comparada na atualização automática)
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 MOTORES = BASE / "motores-orion-video"
 CONFIG = BASE / "orion-video-config.json"
@@ -450,7 +450,7 @@ TEMAS = {
 def interface():
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
-    root = tk.Tk(); root.title(f"{APP_NOME} — versão {VERSAO}"); root.geometry("1120x950")
+    root = tk.Tk(); root.title(APP_NOME); root.geometry("1120x950")
     root.minsize(900, 650)
     try:
         img = tk.PhotoImage(data=EMBLEMA_B64); root.iconphoto(True, img)
