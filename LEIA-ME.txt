@@ -91,3 +91,14 @@ conhecida do upscale quadro a quadro, declarada sem maquiagem.
 LICENÇAS DOS MOTORES
 Real-ESRGAN BSD-3-Clause; RIFE ncnn MIT; FFmpeg LGPL/GPL (build gyan.dev).
 Código do Orion Video Converter: original, feito para o Daniel.
+
+NOVIDADE 28/12/2026 10:50 — Camada Freya (Automático)
+- Painel da Freya com avatar dela (embutido no arquivo) no topo das opções.
+- Automático Freya (ligado por padrão): ela analisa cada vídeo (resolução, FPS,
+  ruído/compressão estimada, brilho, anime vs foto por cores chapadas/saturação)
+  e controla as duas IAs: escolhe modelo Real-ESRGAN (normal/anime), resolução
+  alvo (vídeo longo cai para 2K), preset de cor, denoise/nitidez e se dobra o
+  FPS com RIFE (só abaixo de 30 fps). Decisões aparecem no painel (botão
+  "Analisar primeiro vídeo") e no log, vídeo a vídeo.
+- Desligando o Automático, tudo volta ao ajuste manual de antes.
+- CLI: --freya ativa o mesmo comportamento.
