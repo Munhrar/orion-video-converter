@@ -3,9 +3,9 @@
 <p align="center"><strong>Melhora vídeos com IA 100% local no Windows</strong> — upscale quadro a quadro até 2K/4K, HDR simulado, dobrar FPS, lote sem limite e nuvens sincronizadas.<br>Nada sai do seu PC: sem conta, sem assinatura, sem telemetria.</p>
 
 <p align="center">
-  <a href="https://github.com/Munhrar/orion-video-converter/releases/download/v1.5/Orion-Video-Converter-Instalador.exe"><strong>⬇️ Baixar o instalador (.exe)</strong></a>
+  <a href="https://github.com/Munhrar/orion-video-converter/releases/download/v1.6/Orion-Video-Converter-Instalador.exe"><strong>⬇️ Baixar o instalador (.exe)</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Munhrar/orion-video-converter/releases/download/v1.5/Orion-Video-Converter-Portatil.zip"><strong>⬇️ Baixar o portátil (.zip)</strong></a>
+  <a href="https://github.com/Munhrar/orion-video-converter/releases/download/v1.6/Orion-Video-Converter-Portatil.zip"><strong>⬇️ Baixar o portátil (.zip)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/Munhrar/orion-video-converter/releases">Todas as versões</a>
 </p>
@@ -14,13 +14,13 @@
 
 ## ✨ O que ele faz
 
-- **Mais formatos (novo na v1.5)** — suporte a **.vob** (DVD) e outros formatos de vídeo.
-- **Arrastar e soltar nativo (novo na v1.5)** — arraste vídeos ou pastas do Windows direto para a janela do app.
+- **Atualização silenciosa (novo na v1.6)** — o app fecha o cliente, instala a nova versão sem telas e **reabre sozinho** já atualizado.
+- **Mais formatos** — suporte a **.vob** (DVD) e outros formatos de vídeo.
+- **Arrastar e soltar nativo** — arraste vídeos ou pastas do Windows direto para a janela do app.
 - **Título limpo** — a versão aparece só em **Ajuda → Sobre**.
 - **Menu Arquivo/Opções/Ajuda** — com **Atualizações** e **Sobre**, sem chip de versão na tela.
 - **Avatar Freya transparente animado** — a Freya controla os motores Real-ESRGAN + RIFE para você.
 - **Upgrade limpo** — o instalador atualiza por cima das versões anteriores (mesmo GUID), sem duplicar o programa.
-- **Atualização automática** — o app avisa e se mantém atualizado.
 - **Todas as nuvens visíveis com aviso** — OneDrive, Google Drive, Dropbox, MEGA, pCloud, Proton Drive, Box e iCloud aparecem na interface, com aviso quando a pasta sincronizada não é encontrada.
 - **Upscale com IA quadro a quadro** — Real-ESRGAN (ncnn/Vulkan, roda na sua placa de vídeo), modelo normal ou anime, para **Full HD, 2K, 4K, 2x ou 4x**.
 - **Limpeza de imagem** — redução de ruído (denoise) e nitidez ajustáveis.
@@ -32,7 +32,7 @@
 
 ## ⬇️ Como baixar e usar
 
-1. Baixe o **[instalador](https://github.com/Munhrar/orion-video-converter/releases/download/v1.5/Orion-Video-Converter-Instalador.exe)** (atalhos + desinstalador, upgrade limpo) **ou** o **[portátil](https://github.com/Munhrar/orion-video-converter/releases/download/v1.5/Orion-Video-Converter-Portatil.zip)** (descompacte e abra o `.exe`).
+1. Baixe o **[instalador](https://github.com/Munhrar/orion-video-converter/releases/download/v1.6/Orion-Video-Converter-Instalador.exe)** (atalhos + desinstalador, upgrade limpo) **ou** o **[portátil](https://github.com/Munhrar/orion-video-converter/releases/download/v1.6/Orion-Video-Converter-Portatil.zip)** (descompacte e abra o `.exe`).
 2. Na **primeira execução**, o app baixa os motores (Real-ESRGAN, RIFE e FFmpeg) das **fontes oficiais**, conferindo o **SHA-256** de cada um. Depois disso, funciona offline.
 3. Arraste vídeos ou uma pasta para a janela, escolha resolução/preset e clique em converter. Pronto.
 
