@@ -3,8 +3,13 @@
 """
 Orion Video Converter — melhora de vídeo com IA, 100% local (Windows).
 Upscale quadro a quadro (Real-ESRGAN ncnn/Vulkan), denoise, nitidez,
-HDR simulado, FPS opcional (RIFE). Camada Freya: modo Automático que analisa
-cada vídeo e controla as duas IAs (modelo, resolução, cor, FPS).
+HDR simulado, FPS opcional (RIFE). Modo rápido de verdade: codificação final
+na placa de vídeo (NVIDIA NVENC, AMD AMF ou Intel Quick Sync, detectada e
+testada; sem placa compatível cai para CPU rápida). Ferramentas leves sem IA:
+cortar, juntar, tirar áudio, legendas automáticas, comprimir p/ WhatsApp,
+girar, marca d'água, prévia de 5s e desligar o PC ao terminar a fila.
+Camada Freya: modo Automático que analisa cada vídeo, controla as duas IAs e
+escolhe qualidade, velocidade e formato explicando cada escolha.
 Atualização silenciosa via GitHub Releases (fecha, instala sem telas e
 reabre sozinho); nuvens sempre visíveis (as não
 instaladas aparecem apagadas, com aviso). Sem telemetria, sem upload de
@@ -15,8 +20,8 @@ import sys, tempfile, threading, time, urllib.request, webbrowser, zipfile
 from pathlib import Path
 
 APP_NOME = "Orion Video Converter"
-VERSAO = "28/12/2026 12:45"
-VERSAO_APP = "1.7"  # versão da release (comparada na atualização automática)
+VERSAO = "29/12/2026 12:45"
+VERSAO_APP = "1.8"  # versão da release (comparada na atualização automática)
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 MOTORES = BASE / "motores-orion-video"
 CONFIG = BASE / "orion-video-config.json"
@@ -49,6 +54,11 @@ PRESETS_COR = {
 }
 RESOLUCOES = {"Original (só melhorar)": None, "Full HD 1920": 1920, "2K 2560": 2560,
               "4K 3840": 3840, "2x": "2x", "4x": "4x"}
+VELOCIDADES = ["Rápido (placa de vídeo)", "Equilibrado", "Qualidade máxima"]
+FORMATOS = ["MP4 (compatível com tudo)", "MKV"]
+FERRAMENTAS = ["Cortar trecho", "Juntar vídeos da fila", "Tirar áudio",
+               "Legendas automáticas", "Comprimir para WhatsApp", "Girar vídeo",
+               "Marca d'água (texto)"]
 
 # ---------- utilidades ----------
 def sha256_arquivo(p):
@@ -249,7 +259,8 @@ def iniciar_atualizacao_silenciosa(instalador):
 
 # ---------- vídeo ----------
 def sondar(video):
-    info = {"largura": 0, "altura": 0, "fps": 30.0, "duracao": 0.0, "audio": False}
+    info = {"largura": 0, "altura": 0, "fps": 30.0, "duracao": 0.0, "audio": False,
+            "legenda": False, "codec": ""}
     fp = ffprobe()
     if fp:
         try:
@@ -262,7 +273,9 @@ def sondar(video):
                     info["largura"], info["altura"] = s["width"], s["height"]
                     n, _, dd = (s.get("avg_frame_rate") or "30/1").partition("/")
                     info["fps"] = float(n) / max(float(dd or 1), 1) or 30.0
+                    info["codec"] = s.get("codec_name") or ""
                 if s.get("codec_type") == "audio": info["audio"] = True
+                if s.get("codec_type") == "subtitle": info["legenda"] = True
             info["duracao"] = float(d.get("format", {}).get("duration") or 0)
             return info
         except Exception: pass
@@ -292,7 +305,82 @@ def filtros_cor(preset, denoise, nitidez):
 
 class Cancelado(Exception): pass
 
-def rodar(cmd, log, controle=None):
+# ---------- codificação na placa de vídeo (qualquer marca) ----------
+# O gargalo p/ os amigos era o x264 "medium" na CPU no fim do pipeline.
+# Agora a codificação usa o encoder de hardware da placa: NVIDIA (NVENC),
+# AMD (AMF) ou Intel (Quick Sync) — detectado na lista do FFmpeg E testado
+# com uma codificação minúscula (encoder listado mas sem placa/driver falha
+# no teste e é descartado). Sem placa compatível: libx264 veryfast.
+_ENCODER_TESTADO = [None]  # cache: (codec, nome_amigavel) ou ("libx264", ...)
+_CANDIDATOS_GPU = [("h264_nvenc", "NVIDIA NVENC"), ("h264_amf", "AMD AMF"),
+                   ("h264_qsv", "Intel Quick Sync")]
+
+def _testar_encoder(codec):
+    ff = ffmpeg()
+    if not ff: return False
+    try:
+        r = subprocess.run([str(ff), "-v", "error", "-f", "lavfi", "-i",
+                            "testsrc=size=128x128:rate=10:duration=0.3",
+                            "-c:v", codec, "-f", "null", "-"],
+                           capture_output=True, timeout=30)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+def encoder_disponivel():
+    """(codec, nome) do melhor encoder que FUNCIONA neste PC (cacheado)."""
+    if _ENCODER_TESTADO[0] is not None: return _ENCODER_TESTADO[0]
+    achado = ("libx264", "CPU (libx264 rápido)")
+    ff = ffmpeg()
+    if ff:
+        try:
+            lista = subprocess.run([str(ff), "-hide_banner", "-encoders"],
+                                   capture_output=True, text=True, timeout=30).stdout
+        except Exception:
+            lista = ""
+        for codec, nome in _CANDIDATOS_GPU:
+            if codec in lista and _testar_encoder(codec):
+                achado = (codec, f"placa de vídeo ({nome})"); break
+    _ENCODER_TESTADO[0] = achado
+    return achado
+
+def args_encoder(velocidade="Equilibrado", bitrate_kbps=None):
+    """Argumentos de codificação conforme velocidade/formato de saída.
+    Retorna (args, nome_amigavel). Qualidade máxima usa CPU medium de
+    propósito (melhor qualidade por MB); rápido/equilibrado usam a placa."""
+    if velocidade == "Qualidade máxima" and not bitrate_kbps:
+        return ["-c:v", "libx264", "-preset", "medium", "-crf", "17"], "CPU qualidade máxima"
+    codec, nome = encoder_disponivel()
+    rapido = velocidade.startswith("Rápido")
+    if bitrate_kbps:  # alvo de tamanho (WhatsApp)
+        b = f"{int(bitrate_kbps)}k"
+        if codec == "h264_nvenc":
+            return ["-c:v", codec, "-preset", "p1", "-rc", "vbr", "-b:v", b,
+                    "-maxrate", b, "-bufsize", f"{int(bitrate_kbps)*2}k"], nome
+        if codec == "h264_amf":
+            return ["-c:v", codec, "-quality", "speed", "-rc", "vbr_peak",
+                    "-b:v", b, "-maxrate", b], nome
+        if codec == "h264_qsv":
+            return ["-c:v", codec, "-preset", "veryfast", "-b:v", b,
+                    "-maxrate", b, "-bufsize", f"{int(bitrate_kbps)*2}k"], nome
+        return ["-c:v", "libx264", "-preset", "veryfast", "-b:v", b,
+                "-maxrate", b, "-bufsize", f"{int(bitrate_kbps)*2}k"], nome
+    if codec == "h264_nvenc":
+        return ["-c:v", codec, "-preset", "p1" if rapido else "p5", "-rc", "vbr",
+                "-cq", "23" if rapido else "19", "-b:v", "0"], nome
+    if codec == "h264_amf":
+        return ["-c:v", codec, "-quality", "speed" if rapido else "balanced",
+                "-rc", "cqp", "-qp_i", "23" if rapido else "19",
+                "-qp_p", "23" if rapido else "19"], nome
+    if codec == "h264_qsv":
+        return ["-c:v", codec, "-preset", "veryfast" if rapido else "medium",
+                "-global_quality", "23" if rapido else "19"], nome
+    return ["-c:v", "libx264", "-preset", "veryfast" if rapido else "faster",
+            "-crf", "20" if rapido else "18"], nome
+
+def rodar(cmd, log, controle=None, progresso=None, duracao=None):
+    """Roda comando; progresso real: lê time= do FFmpeg (com duracao) e
+    porcentagens soltas (motores ncnn)."""
     log("  $ " + " ".join(str(c) for c in cmd[:6]) + " ...")
     flags = subprocess.CREATE_NO_WINDOW if platform.system() == "Windows" else 0
     p = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE,
@@ -301,17 +389,51 @@ def rodar(cmd, log, controle=None):
     for linha in p.stdout:
         if controle and controle.get("cancelar"):
             p.kill(); raise Cancelado()
+        if progresso:
+            m = re.search(r"time=(\d+):(\d+):([\d.]+)", linha)
+            if m and duracao:
+                seg = int(m.group(1))*3600 + int(m.group(2))*60 + float(m.group(3))
+                progresso(min(seg / duracao, 1.0))
+            else:
+                m = re.search(r"(\d+(?:\.\d+)?)%", linha)
+                if m: progresso(min(float(m.group(1)) / 100.0, 1.0))
     p.wait()
     if p.returncode != 0: raise RuntimeError(f"Comando falhou (código {p.returncode}): {cmd[0]}")
 
+def _ext_formato(op):
+    return ".mkv" if str(op.get("formato", "")).startswith("MKV") else ".mp4"
+
+def _args_saida(destino):
+    base = ["-pix_fmt", "yuv420p"]
+    if Path(destino).suffix.lower() == ".mp4": base += ["-movflags", "+faststart"]
+    return base
+
 def melhorar_video(video, destino, op, log=print, progresso=None, controle=None):
-    """Pipeline: extrai quadros -> RIFE (opcional) -> Real-ESRGAN -> FFmpeg (cor+áudio)."""
+    """Pipeline: (sem IA) FFmpeg direto na placa | (IA) quadros -> RIFE? ->
+    Real-ESRGAN (Vulkan, qualquer placa) -> montagem com encoder da placa."""
     video, destino = Path(video), Path(destino)
     destino.parent.mkdir(parents=True, exist_ok=True)
-    info = sondar(video); alvo = tamanho_alvo(info, op["resolucao"])
+    info = sondar(video); alvo = tamanho_alvo(info, op["resolucao"]) or (info["largura"], info["altura"])
+    velocidade = op.get("velocidade", "Equilibrado")
+    enc_args, enc_nome = args_encoder(velocidade)
     quadros = max(1, int(info["duracao"] * info["fps"])) if info["duracao"] else 0
     log(f"▶ {video.name}: {info['largura']}x{info['altura']} {info['fps']:.0f}fps "
-        f"{info['duracao']:.0f}s (~{quadros} quadros) → {alvo[0]}x{alvo[1]}")
+        f"{info['duracao']:.0f}s (~{quadros} quadros) → {alvo[0]}x{alvo[1]} "
+        f"[{velocidade}; codificação: {enc_nome}]")
+    vf = f"scale={alvo[0]}:{alvo[1]}:flags=lanczos"
+    cor = filtros_cor(op.get("preset", "Preto profundo (HDR simulado)"),
+                      op.get("denoise", 2), op.get("nitidez", 0.6))
+    if cor: vf += "," + cor
+    if not op.get("usar_ia", True) and not op.get("fps2x"):
+        # Caminho rápido: sem extrair quadros, direto no encoder da placa.
+        log("  ⚡ Sem IA: conversão direta (placa de vídeo), sem quadro a quadro.")
+        cmd = [ffmpeg(), "-y", "-i", video, "-map", "0:v", "-vf", vf, *enc_args]
+        if info["audio"]: cmd += ["-map", "0:a?", "-c:a", "aac", "-b:a", "192k"]
+        cmd += [*_args_saida(destino), destino]
+        rodar(cmd, log, controle, progresso, info["duracao"] or None)
+        if progresso: progresso(1.0)
+        log(f"✅ Pronto: {destino.name}")
+        return destino
     trabalho = destino.parent / f".orion-tmp-{video.stem}"
     if trabalho.exists(): shutil.rmtree(trabalho, ignore_errors=True)
     f_in, f_mid, f_up = trabalho/"in", trabalho/"mid", trabalho/"up"
@@ -320,37 +442,280 @@ def melhorar_video(video, destino, op, log=print, progresso=None, controle=None)
         def etapa(frac, txt):
             log(txt)
             if progresso: progresso(frac)
+        def faixa(a, b):
+            return (lambda f: progresso and progresso(a + (b - a) * f)) if progresso else None
         etapa(0.02, "  Extraindo quadros...")
-        rodar([ffmpeg(), "-y", "-i", video, "-q:v", "2", f_in/"%08d.jpg"], log, controle)
+        rodar([ffmpeg(), "-y", "-i", video, "-q:v", "3" if velocidade.startswith("Rápido") else "2",
+               f_in/"%08d.jpg"], log, controle, faixa(0.02, 0.12), info["duracao"] or None)
         atual, fps_saida = f_in, info["fps"]
         if op.get("fps2x"):
             if not rife(): raise RuntimeError("Motor RIFE não instalado (instale os motores).")
-            etapa(0.15, "  Dobrando FPS com RIFE (IA)...")
-            rodar([rife(), "-i", atual, "-o", f_mid, "-m", "rife-v4.6", "-f", "%08d.jpg"], log, controle)
+            etapa(0.12, "  Dobrando FPS com RIFE (IA na placa de vídeo)...")
+            rodar([rife(), "-i", atual, "-o", f_mid, "-m", "rife-v4.6", "-f", "%08d.jpg",
+                   "-j", "1:2:2"], log, controle, faixa(0.12, 0.30))
             atual, fps_saida = f_mid, info["fps"] * 2
         if op.get("usar_ia", True):
             esc = escala_ia(info, alvo)
             modelo = "realesrgan-x4plus-anime" if op.get("anime") else "realesrgan-x4plus"
-            etapa(0.30, f"  Upscale IA {esc}x ({modelo}) quadro a quadro na GPU...")
+            etapa(0.30, f"  Upscale IA {esc}x ({modelo}) quadro a quadro na placa de vídeo (Vulkan)...")
             rodar([realesrgan(), "-i", atual, "-o", f_up, "-n", modelo, "-s", str(esc),
-                   "-f", "jpg"], log, controle)
+                   "-f", "jpg", "-j", "2:2:2" if velocidade.startswith("Rápido") else "1:2:2"],
+                  log, controle, faixa(0.30, 0.80))
             atual = f_up
-        etapa(0.80, "  Montando vídeo final (cor, nitidez, áudio original)...")
-        vf = f"scale={alvo[0]}:{alvo[1]}:flags=lanczos"
-        cor = filtros_cor(op.get("preset", "Preto profundo (HDR simulado)"),
-                          op.get("denoise", 2), op.get("nitidez", 0.6))
-        if cor: vf += "," + cor
+        etapa(0.80, f"  Montando vídeo final (cor, nitidez, áudio original; {enc_nome})...")
         cmd = [ffmpeg(), "-y", "-framerate", f"{fps_saida:.3f}", "-i", atual/"%08d.jpg",
                "-i", video, "-map", "0:v", "-vf", vf]
         if info["audio"]: cmd += ["-map", "1:a?", "-c:a", "aac", "-b:a", "192k"]
-        cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "17",
-                "-pix_fmt", "yuv420p", "-shortest", "-movflags", "+faststart", destino]
-        rodar(cmd, log, controle)
+        cmd += [*enc_args, *_args_saida(destino), "-shortest", destino]
+        rodar(cmd, log, controle, faixa(0.80, 1.0), info["duracao"] or None)
         etapa(1.0, f"✅ Pronto: {destino.name}")
         return destino
     finally:
         shutil.rmtree(trabalho, ignore_errors=True)
 
+
+# ---------- ferramentas rápidas (leves, sem IA) ----------
+def _tempo_seg(txt):
+    """'90', '1:30' ou '00:01:30' -> segundos (float). '' -> None."""
+    txt = str(txt or "").strip()
+    if not txt: return None
+    partes = txt.split(":")
+    try:
+        seg = 0.0
+        for parte in partes: seg = seg * 60 + float(parte.replace(",", "."))
+        return seg
+    except ValueError:
+        raise ValueError(f"tempo inválido: {txt!r} (use segundos ou mm:ss)")
+
+def _escapar_drawtext(txt):
+    return (txt.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+               .replace("[", "\\[").replace("]", "\\]"))
+
+def _fonte_marca():
+    for cand in ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/segoeui.ttf",
+                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
+        if Path(cand).is_file(): return cand.replace(":", "\\:")
+    return None
+
+def aplicar_ferramenta(video, destino, ferramenta, op, log=print, progresso=None, controle=None):
+    """Uma ferramenta leve num vídeo (só FFmpeg + placa; sem baixar IA)."""
+    video, destino = Path(video), Path(destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    info = sondar(video)
+    velocidade = op.get("velocidade", "Rápido (placa de vídeo)")
+    enc_args, enc_nome = args_encoder(velocidade)
+    ff = ffmpeg()
+    if not ff: raise RuntimeError("FFmpeg não instalado (clique em Instalar motores).")
+    log(f"▶ {ferramenta}: {video.name} [{enc_nome}]")
+    if ferramenta == "Tirar áudio":
+        cmd = [ff, "-y", "-i", video, "-map", "0:v", "-c:v", "copy", "-an", destino]
+        rodar(cmd, log, controle, progresso, info["duracao"] or None)
+    elif ferramenta == "Cortar trecho":
+        ini = _tempo_seg(op.get("inicio")) or 0.0
+        fim = _tempo_seg(op.get("fim"))
+        if fim is not None and fim <= ini:
+            raise ValueError("o fim do corte precisa ser depois do início")
+        cmd = [ff, "-y", "-ss", f"{ini:.3f}", "-i", video]
+        if fim is not None: cmd += ["-t", f"{fim - ini:.3f}"]
+        cmd += ["-map", "0:v", *enc_args]
+        if info["audio"]: cmd += ["-map", "0:a?", "-c:a", "aac", "-b:a", "192k"]
+        cmd += [*_args_saida(destino), destino]
+        rodar(cmd, log, controle, progresso,
+              (fim - ini) if fim else (info["duracao"] - ini or None))
+    elif ferramenta == "Comprimir para WhatsApp":
+        dur = info["duracao"] or 60
+        # alvo ~15 MB (limite confortável do WhatsApp), teto 2,5 Mbps
+        kbps = int(min(2500, max(400, (15 * 8 * 1024) / dur - 96)))
+        w_args, w_nome = args_encoder("Rápido (placa de vídeo)", bitrate_kbps=kbps)
+        log(f"  WhatsApp: máx. 1280px, 30fps, vídeo {kbps} kbps ({w_nome}), alvo ~15 MB")
+        vf = "scale='min(1280,iw)':-2,fps=30"
+        cmd = [ff, "-y", "-i", video, "-map", "0:v", "-vf", vf, *w_args]
+        if info["audio"]: cmd += ["-map", "0:a?", "-c:a", "aac", "-b:a", "96k"]
+        cmd += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", destino]
+        rodar(cmd, log, controle, progresso, info["duracao"] or None)
+    elif ferramenta == "Girar vídeo":
+        graus = str(op.get("graus", "90"))
+        filtro = {"90": "transpose=1", "270": "transpose=2",
+                  "180": "transpose=1,transpose=1"}.get(graus)
+        if not filtro: raise ValueError("giro precisa ser 90, 180 ou 270 graus")
+        cmd = [ff, "-y", "-i", video, "-map", "0:v", "-vf", filtro, *enc_args]
+        if info["audio"]: cmd += ["-map", "0:a?", "-c:a", "aac", "-b:a", "192k"]
+        cmd += [*_args_saida(destino), destino]
+        rodar(cmd, log, controle, progresso, info["duracao"] or None)
+    elif ferramenta == "Marca d'água (texto)":
+        texto = str(op.get("marca") or "").strip()
+        if not texto: raise ValueError("escreva o texto da marca d'água")
+        fonte = _fonte_marca()
+        dt = (f"drawtext=expansion=none:text='{_escapar_drawtext(texto)}'"
+              + (f":fontfile='{fonte}'" if fonte else "")
+              + ":fontsize=h/28:fontcolor=white@0.8:box=1:boxcolor=black@0.35"
+                ":boxborderw=8:x=w-tw-20:y=h-th-20")
+        cmd = [ff, "-y", "-i", video, "-map", "0:v", "-vf", dt, *enc_args]
+        if info["audio"]: cmd += ["-map", "0:a?", "-c:a", "aac", "-b:a", "192k"]
+        cmd += [*_args_saida(destino), destino]
+        rodar(cmd, log, controle, progresso, info["duracao"] or None)
+    elif ferramenta == "Legendas automáticas":
+        srt = destino.with_suffix(".srt")
+        gerar_legenda(video, srt, log, progresso, controle)
+        # vídeo com a legenda embutida (selecionável no player), sem recodificar
+        cmd = [ff, "-y", "-i", video, "-i", srt, "-map", "0:v", "-map", "0:a?",
+               "-map", "1:s", "-c:v", "copy", "-c:a", "copy", "-c:s", "mov_text",
+               "-metadata:s:s:0", "language=por", destino]
+        try:
+            rodar(cmd, log, controle)
+        except Exception:
+            log("  (não consegui embutir a legenda neste formato; o .srt ficou salvo)")
+            shutil.copyfile(video, destino)
+        log(f"✅ Legenda salva: {srt.name} (+ vídeo com legenda embutida)")
+        if progresso: progresso(1.0)
+        return destino
+    else:
+        raise ValueError(f"ferramenta desconhecida: {ferramenta}")
+    if progresso: progresso(1.0)
+    log(f"✅ Pronto: {destino.name}")
+    return destino
+
+def juntar_videos(videos, destino, op, log=print, progresso=None, controle=None):
+    """Junta a fila num vídeo só. Mesmos codec/resolução/fps: cópia instantânea.
+    Diferentes: recodifica leve na placa, normalizando p/ o 1º vídeo."""
+    videos = [Path(v) for v in videos]; destino = Path(destino)
+    if len(videos) < 2: raise ValueError("juntar precisa de pelo menos 2 vídeos na fila")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    infos = [sondar(v) for v in videos]
+    ff = ffmpeg()
+    if not ff: raise RuntimeError("FFmpeg não instalado (clique em Instalar motores).")
+    iguais = all(i["codec"] == infos[0]["codec"] and i["largura"] == infos[0]["largura"]
+                 and i["altura"] == infos[0]["altura"] for i in infos)
+    total_dur = sum(i["duracao"] for i in infos) or None
+    if iguais and destino.suffix.lower() in (".mp4", ".mkv"):
+        lista = destino.parent / ".orion-juntar.txt"
+        lista.write_text("".join(f"file '{v.as_posix()}'\n" for v in videos), encoding="utf-8")
+        try:
+            log(f"▶ Juntando {len(videos)} vídeos (cópia direta, instantâneo)...")
+            rodar([ff, "-y", "-f", "concat", "-safe", "0", "-i", lista,
+                   "-c", "copy", destino], log, controle, progresso, total_dur)
+            if progresso: progresso(1.0)
+            log(f"✅ Pronto: {destino.name}")
+            return destino
+        except Exception as e:
+            log(f"  cópia direta falhou ({e}); recodificando na placa...")
+        finally:
+            lista.unlink(missing_ok=True)
+    w, h, fps = infos[0]["largura"] or 1280, infos[0]["altura"] or 720, infos[0]["fps"] or 30
+    enc_args, enc_nome = args_encoder(op.get("velocidade", "Rápido (placa de vídeo)"))
+    log(f"▶ Juntando {len(videos)} vídeos recodificando p/ {w}x{h} ({enc_nome})...")
+    cmd = [ff, "-y"]
+    for v in videos: cmd += ["-i", v]
+    partes, rotulos = [], []
+    for i, info in enumerate(infos):
+        partes.append(f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                      f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps={fps:.3f},format=yuv420p[v{i}]")
+        if info["audio"]:
+            partes.append(f"[{i}:a]aresample=48000[a{i}]")
+        else:
+            partes.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{info['duracao'] or 1:.3f}[a{i}]")
+        rotulos.append(f"[v{i}][a{i}]")
+    partes.append("".join(rotulos) + f"concat=n={len(videos)}:v=1:a=1[v][a]")
+    cmd += ["-filter_complex", ";".join(partes), "-map", "[v]", "-map", "[a]",
+            *enc_args, "-c:a", "aac", "-b:a", "192k", *_args_saida(destino), destino]
+    rodar(cmd, log, controle, progresso, total_dur)
+    if progresso: progresso(1.0)
+    log(f"✅ Pronto: {destino.name}")
+    return destino
+
+# Legendas automáticas: faixa embutida se existir; senão Whisper local
+# (whisper.cpp, CPU leve) baixado SÓ quando usado (~160 MB com o modelo
+# base multilíngue, que entende português). Nada sobe p/ a internet.
+WHISPER_ZIP = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip"
+WHISPER_MODELO = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin"
+
+def whisper_exe():
+    return achar_exe("whisper-cli.exe") or achar_exe("whisper-cli")
+
+def whisper_modelo():
+    cand = MOTORES / "whisper" / "ggml-base.bin"
+    return cand if cand.is_file() and cand.stat().st_size > 10_000_000 else None
+
+def instalar_whisper(log=print, progresso=None):
+    pasta = MOTORES / "whisper"; pasta.mkdir(parents=True, exist_ok=True)
+    if not whisper_exe():
+        log("Baixando Whisper (legendas automáticas, ~9 MB, oficial ggml-org)...")
+        zp = pasta / "whisper.zip"; baixar(WHISPER_ZIP, zp, log,
+                                           lambda f: progresso and progresso(f * 0.2))
+        with zipfile.ZipFile(zp) as z: z.extractall(pasta)
+        zp.unlink(missing_ok=True)
+    if not whisper_modelo():
+        log("Baixando modelo de legendas base multilíngue (~148 MB, uma vez só)...")
+        baixar(WHISPER_MODELO, pasta / "ggml-base.bin", log,
+               lambda f: progresso and progresso(0.2 + f * 0.8))
+    if not whisper_exe() or not whisper_modelo():
+        raise RuntimeError("download do Whisper incompleto; tente de novo com internet")
+    log("✓ Legendas automáticas prontas (100% local, sem upload)")
+    if progresso: progresso(1.0)
+
+def gerar_legenda(video, destino_srt, log=print, progresso=None, controle=None):
+    """Gera .srt: extrai a faixa embutida se houver; senão transcreve a fala
+    com Whisper local em português."""
+    video, destino_srt = Path(video), Path(destino_srt)
+    destino_srt.parent.mkdir(parents=True, exist_ok=True)
+    info = sondar(video)
+    if info.get("legenda"):
+        log("  Vídeo já tem faixa de legenda: extraindo p/ .srt...")
+        rodar([ffmpeg(), "-y", "-i", video, "-map", "0:s:0", destino_srt], log, controle)
+        if progresso: progresso(1.0)
+        return destino_srt
+    if not info["audio"]:
+        raise RuntimeError("este vídeo não tem áudio nem legenda embutida p/ transcrever")
+    if not whisper_exe() or not whisper_modelo():
+        instalar_whisper(log, (lambda f: progresso and progresso(f * 0.4)) if progresso else None)
+    wav = destino_srt.parent / f".orion-legenda-{video.stem}.wav"
+    try:
+        log("  Transcrevendo a fala (Whisper local, português)...")
+        rodar([ffmpeg(), "-y", "-i", video, "-vn", "-ar", "16000", "-ac", "1",
+               "-c:a", "pcm_s16le", wav], log, controle)
+        rodar([whisper_exe(), "-m", whisper_modelo(), "-f", wav, "-l", "pt",
+               "-osrt", "-of", destino_srt.with_suffix(""), "-t", str(max(2, (os.cpu_count() or 4) - 1))],
+              log, controle, (lambda f: progresso and progresso(0.4 + f * 0.6)) if progresso else None)
+    finally:
+        wav.unlink(missing_ok=True)
+    if not destino_srt.is_file():
+        raise RuntimeError("o Whisper não gerou a legenda (áudio sem fala?)")
+    if progresso: progresso(1.0)
+    return destino_srt
+
+def previa_rapida(video, destino, op, log=print, controle=None):
+    """Prévia de 5s do meio do vídeo com cor/resolução escolhidas (sem IA,
+    p/ ser rápida de verdade) codificada na placa."""
+    video, destino = Path(video), Path(destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    info = sondar(video)
+    ini = max(0.0, info["duracao"] / 2 - 2.5) if info["duracao"] > 6 else 0.0
+    alvo = tamanho_alvo(info, op.get("resolucao", "Original (só melhorar)")) or (info["largura"], info["altura"])
+    escala = min(1.0, 1280 / max(alvo)) if max(alvo) else 1.0
+    w = max(2, round(alvo[0] * escala / 2) * 2); h = max(2, round(alvo[1] * escala / 2) * 2)
+    vf = f"scale={w}:{h}:flags=lanczos"
+    cor = filtros_cor(op.get("preset", "Nenhum"), op.get("denoise", 0), op.get("nitidez", 0))
+    if cor: vf += "," + cor
+    enc_args, enc_nome = args_encoder("Rápido (placa de vídeo)")
+    log(f"▶ Prévia rápida de {video.name} (5s, {w}x{h}, {enc_nome}; sem IA p/ ser instantânea)")
+    cmd = [ffmpeg(), "-y", "-ss", f"{ini:.2f}", "-i", video, "-t", "5",
+           "-map", "0:v", "-vf", vf, *enc_args]
+    if info["audio"]: cmd += ["-map", "0:a?", "-c:a", "aac", "-b:a", "128k"]
+    cmd += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", destino]
+    rodar(cmd, log, controle)
+    log(f"✅ Prévia pronta: {destino.name}")
+    return destino
+
+def desligar_pc(segundos=60, log=print):
+    """Desliga o Windows com contagem (cancelável: shutdown /a)."""
+    if platform.system() != "Windows":
+        log("Desligar o PC: só no Windows (ignorado aqui)."); return False
+    log(f"⏻ Fila terminada: o PC desliga em {segundos}s. "
+        "Para cancelar, abra o Executar (Win+R) e digite: shutdown /a")
+    subprocess.Popen(["shutdown", "/s", "/t", str(segundos), "/c",
+                      "Orion Video Converter: fila terminada. Para cancelar: shutdown /a"],
+                     creationflags=subprocess.CREATE_NO_WINDOW)
+    return True
 
 # ---------- camada Freya (controla Real-ESRGAN + RIFE) ----------
 def _amostrar_quadros(video, info, n=3):
@@ -432,14 +797,36 @@ def decisoes_freya(video, info=None):
     else:
         preset, denoise, nitidez = "HDR vivo", 2.0, 0.7
         motivos.append("foto normal → HDR vivo")
+    # velocidade: vídeo longo/grande não pode levar horas (queixa dos amigos)
+    if a["duracao"] > 600 or maior >= 2560:
+        velocidade = "Rápido (placa de vídeo)"
+        motivos.append("velocidade Rápido: vídeo longo/grande → codificação na placa "
+                       "e sem dobrar FPS, p/ não levar horas")
+        if fps2x:
+            fps2x = False
+            motivos.append("RIFE desligado no modo Rápido (é a etapa mais lenta)")
+    elif 0 < a["duracao"] <= 60 and maior and maior <= 1280:
+        velocidade = "Qualidade máxima"
+        motivos.append("velocidade Qualidade máxima: clipe curto e leve, vale caprichar")
+    else:
+        velocidade = "Equilibrado"
+        motivos.append("velocidade Equilibrado: qualidade alta codificando na placa de vídeo")
+    formato = "MP4 (compatível com tudo)"
+    motivos.append("formato MP4: abre em qualquer TV, celular e WhatsApp"
+                   + (" (vídeo vertical, ideal p/ celular)" if a["altura"] > a["largura"] else ""))
+    _codec, enc_nome = encoder_disponivel()
+    motivos.append(f"codificação final: {enc_nome}")
     op = dict(resolucao=resolucao, preset=preset, anime=anime, fps2x=fps2x,
-              usar_ia=True, denoise=denoise, nitidez=nitidez, freya=True)
+              usar_ia=True, denoise=denoise, nitidez=nitidez, freya=True,
+              velocidade=velocidade, formato=formato)
     return op, motivos, a
 
 def estimativa(info, op):
+    if not op.get("usar_ia", True) and not op.get("fps2x"):
+        return "rápido (sem IA, direto na placa de vídeo)"
     quadros = info["duracao"] * info["fps"] * (2 if op.get("fps2x") else 1)
     # RTX 2060: ~2-5 quadros/s no upscale 1080p; estimativa honesta e conservadora
-    seg = quadros / 3.0
+    seg = quadros / (4.0 if str(op.get("velocidade", "")).startswith("Rápido") else 3.0)
     return f"~{seg/60:.0f} min" if seg >= 60 else f"~{seg:.0f} s"
 
 def coletar_videos(caminhos):
@@ -454,30 +841,102 @@ def coletar_videos(caminhos):
         if str(v) not in vistos: vistos.add(str(v)); unicos.append(v)
     return unicos
 
-def processar_lote(videos, pasta_saida, op, log=print, progresso=None, controle=None):
+def processar_lote(videos, pasta_saida, op, log=print, progresso=None, controle=None,
+                   ao_status=None):
     pasta_saida = Path(pasta_saida); pasta_saida.mkdir(parents=True, exist_ok=True)
-    feitos = []
+    feitos, cancelado = [], False
     for i, v in enumerate(videos, 1):
-        if controle and controle.get("cancelar"): log("⏹ Lote cancelado."); break
+        if controle and controle.get("cancelar"):
+            log("⏹ Lote cancelado."); cancelado = True; break
         while controle and controle.get("pausar") and not controle.get("cancelar"):
             time.sleep(0.4)
-        destino = pasta_saida / f"{v.stem} - Orion.mp4"
-        if destino.exists() and destino.stat().st_size > 0:
-            log(f"⏭ {i}/{len(videos)} já feito, pulando: {destino.name}"); continue
-        log(f"— Vídeo {i} de {len(videos)} —")
         op_video = op
         if op.get("freya"):
             op_video, motivos, _a = decisoes_freya(v)
+            op_video = {**op, **op_video}  # mantém desligar etc. da tela
+            log(f"— Vídeo {i} de {len(videos)} —")
             log("🧠 Freya decidiu para este vídeo:")
             for m in motivos: log(f"   • {m}")
+        destino = pasta_saida / f"{v.stem} - Orion{_ext_formato(op_video)}"
+        if destino.exists() and destino.stat().st_size > 0:
+            log(f"⏭ {i}/{len(videos)} já feito, pulando: {destino.name}")
+            if ao_status: ao_status(v, "✅ já feito")
+            continue
+        if not op.get("freya"): log(f"— Vídeo {i} de {len(videos)} —")
+        if ao_status: ao_status(v, "▶ processando")
         try:
             melhorar_video(v, destino, op_video, log,
                            (lambda f, i=i: progresso and progresso((i-1+f)/len(videos))), controle)
             feitos.append(destino)
+            if ao_status: ao_status(v, "✅ pronto")
         except Cancelado:
-            log("⏹ Cancelado pelo usuário."); break
+            log("⏹ Cancelado pelo usuário."); cancelado = True
+            if ao_status: ao_status(v, "⏹ cancelado")
+            break
         except Exception as e:
             log(f"⚠ Erro em {v.name}: {e} (lote continua)")
+            if ao_status: ao_status(v, "⚠ erro")
+    if progresso and not cancelado: progresso(1.0)
+    if op.get("desligar") and not cancelado and videos:
+        desligar_pc(60, log)
+    return feitos
+
+_SUFIXOS_FERRAMENTA = {"Cortar trecho": " - corte", "Tirar áudio": " - sem áudio",
+                       "Legendas automáticas": " - com legenda",
+                       "Comprimir para WhatsApp": " - WhatsApp",
+                       "Girar vídeo": " - girado", "Marca d'água (texto)": " - marca"}
+
+def processar_ferramentas(videos, pasta_saida, ferramenta, op, log=print,
+                          progresso=None, controle=None, ao_status=None):
+    """Fila das ferramentas leves (juntar = um arquivo só p/ a fila toda)."""
+    pasta_saida = Path(pasta_saida); pasta_saida.mkdir(parents=True, exist_ok=True)
+    feitos, cancelado = [], False
+    if ferramenta == "Juntar vídeos da fila":
+        destino = pasta_saida / f"Vídeos juntados - Orion{_ext_formato(op)}"
+        if ao_status:
+            for v in videos: ao_status(v, "▶ juntando")
+        try:
+            juntar_videos(videos, destino, op, log, progresso, controle)
+            feitos.append(destino)
+            if ao_status:
+                for v in videos: ao_status(v, "✅ juntado")
+        except Cancelado:
+            log("⏹ Cancelado pelo usuário."); cancelado = True
+        except Exception as e:
+            log(f"⚠ Erro ao juntar: {e}")
+            if ao_status:
+                for v in videos: ao_status(v, "⚠ erro")
+    else:
+        for i, v in enumerate(videos, 1):
+            if controle and controle.get("cancelar"):
+                log("⏹ Fila cancelada."); cancelado = True; break
+            while controle and controle.get("pausar") and not controle.get("cancelar"):
+                time.sleep(0.4)
+            ext = ".mp4" if ferramenta in ("Comprimir para WhatsApp", "Legendas automáticas") \
+                else _ext_formato(op)
+            destino = pasta_saida / f"{v.stem}{_SUFIXOS_FERRAMENTA.get(ferramenta, ' - Orion')}{ext}"
+            if destino.exists() and destino.stat().st_size > 0:
+                log(f"⏭ {i}/{len(videos)} já feito, pulando: {destino.name}")
+                if ao_status: ao_status(v, "✅ já feito")
+                continue
+            log(f"— Vídeo {i} de {len(videos)} —")
+            if ao_status: ao_status(v, "▶ processando")
+            try:
+                aplicar_ferramenta(v, destino, ferramenta, op, log,
+                                   (lambda f, i=i: progresso and progresso((i-1+f)/len(videos))),
+                                   controle)
+                feitos.append(destino)
+                if ao_status: ao_status(v, "✅ pronto")
+            except Cancelado:
+                log("⏹ Cancelado pelo usuário."); cancelado = True
+                if ao_status: ao_status(v, "⏹ cancelado")
+                break
+            except Exception as e:
+                log(f"⚠ Erro em {v.name}: {e} (fila continua)")
+                if ao_status: ao_status(v, "⚠ erro")
+    if progresso and not cancelado: progresso(1.0)
+    if op.get("desligar") and not cancelado and videos:
+        desligar_pc(60, log)
     return feitos
 
 
@@ -573,8 +1032,8 @@ TEMAS = {
 def interface():
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
-    root = tk.Tk(); root.title(APP_NOME); root.geometry("1120x950")
-    root.minsize(900, 650)
+    root = tk.Tk(); root.title(APP_NOME); root.geometry("1180x980")
+    root.minsize(980, 700)
     try:
         img = tk.PhotoImage(data=EMBLEMA_B64); root.iconphoto(True, img)
     except Exception: img = None
@@ -637,13 +1096,18 @@ def interface():
     dir_ = reg(tk.Frame(corpo, width=330), "painel"); dir_.pack(side="right", fill="y", padx=(10, 0))
 
     rotulo(esq, "Vídeos na fila (lote sem limite)", fonte=("Segoe UI", 12, "bold")).pack(anchor="w", padx=10, pady=8)
-    lista = reg(tk.Listbox(esq, font=("Segoe UI", 10), relief="flat", height=7), "log")
+    lista = reg(tk.Listbox(esq, font=("Segoe UI", 10), relief="flat", height=3), "log")
     lista.pack(fill="both", expand=True, padx=10)
-    botoes = reg(tk.Frame(esq), "painel"); botoes.pack(fill="x", padx=10, pady=8)
+    botoes = reg(tk.Frame(esq), "painel"); botoes.pack(fill="x", padx=10, pady=5)
+    estados = {}
     def atualizar_lista():
         lista.delete(0, "end")
-        for v in fila: lista.insert("end", f"🎬 {v.name}  —  {v.parent}")
+        for v in fila:
+            lista.insert("end", f"🎬 {v.name}  —  {estados.get(str(v), '⏳ na fila')}")
         status.set(f"{len(fila)} vídeo(s) na fila")
+    def ao_status(video, estado):
+        estados[str(video)] = estado
+        root.after(0, atualizar_lista)
     def adicionar(caminhos):
         novos = [v for v in coletar_videos(caminhos) if v not in fila]
         fila.extend(novos); atualizar_lista()
@@ -651,11 +1115,18 @@ def interface():
     botao(botoes, "📁 IMPORTAR PASTA TODA", lambda: (p := filedialog.askdirectory(title="Pasta com vídeos")) and adicionar([p]), "destaque").pack(side="left")
     botao(botoes, "Adicionar vídeos...", lambda: adicionar(filedialog.askopenfilenames(
         title="Vídeos", filetypes=[("Vídeos", FILTRO_VIDEO), ("Todos os arquivos", "*.*")]))).pack(side="left", padx=6)
-    botao(botoes, "Limpar fila", lambda: (fila.clear(), atualizar_lista())).pack(side="left")
+    def remover_selecionado():
+        sel = lista.curselection()
+        if not sel: messagebox.showinfo(APP_NOME, "Selecione um vídeo da fila primeiro."); return
+        for i in reversed(sel):
+            estados.pop(str(fila[i]), None); del fila[i]
+        atualizar_lista()
+    botao(botoes, "Remover selecionado", remover_selecionado).pack(side="left", padx=6)
+    botao(botoes, "Limpar fila", lambda: (fila.clear(), estados.clear(), atualizar_lista())).pack(side="left")
     area_soltar = reg(tk.Label(esq, text="⬇  ARRASTE E SOLTE vídeos ou pastas aqui  ⬇\n"
                                "(aceita .vob, .mp4, .mkv, .m2ts e os demais formatos)",
                                font=("Segoe UI", 11, "bold"), relief="ridge", bd=2,
-                               padx=10, pady=12, cursor="hand2"), "texto")
+                               padx=10, pady=7, cursor="hand2"), "texto")
     area_soltar.pack(fill="x", padx=10, pady=(0, 8))
 
     rotulo(esq, "Nuvens — clique numa ativa para importar dela:", "mudo").pack(anchor="w", padx=10)
@@ -673,7 +1144,7 @@ def interface():
             else:
                 # apagada/desabilitada: Label (não Button) p/ tooltip e clique de aviso funcionarem
                 b = reg(tk.Label(nuvem_frame, text=f"{icone} {nome}\nnão instalada",
-                                 font=("Segoe UI", 9), relief="flat", padx=12, pady=5,
+                                 font=("Segoe UI", 9), relief="flat", padx=12, pady=2,
                                  cursor="arrow"), "apagado")
                 aviso = f"{nome}: precisa estar instalada e logada no Windows para conectar."
                 tooltip(b, aviso)
@@ -686,13 +1157,42 @@ def interface():
                wraplength=620, justify="left").grid(row=99, column=0, columnspan=4,
                                                      sticky="w", padx=2, pady=(2, 4))
     refrescar_nuvem()
-    botao(esq, "↻ Atualizar nuvens", refrescar_nuvem).pack(anchor="w", padx=10, pady=(0, 8))
+    botao(esq, "↻ Atualizar nuvens", refrescar_nuvem).pack(anchor="w", padx=10, pady=(0, 4))
     rotulo(esq, "Pasta de saída (pode ser pasta da nuvem):", "mudo").pack(anchor="w", padx=10)
     reg(tk.Entry(esq, textvariable=saida, font=("Segoe UI", 9)), "log").pack(fill="x", padx=10)
-    saida_botoes = reg(tk.Frame(esq), "painel"); saida_botoes.pack(fill="x", padx=10, pady=(4, 8))
+    saida_botoes = reg(tk.Frame(esq), "painel"); saida_botoes.pack(fill="x", padx=10, pady=(3, 4))
     botao(saida_botoes, "Escolher saída...", lambda: (p := filedialog.askdirectory()) and saida.set(p)).pack(side="left")
     for nome, caminho in pastas_nuvem():
         botao(saida_botoes, f"☁ Saída: {nome}", lambda c=caminho: saida.set(str(c / "Orion Video Converter"))).pack(side="left", padx=4)
+
+    # --- ferramentas rápidas (leves, sem IA) ---
+    rotulo(esq, "Ferramentas rápidas (leves, na placa de vídeo):",
+           fonte=("Segoe UI", 11, "bold")).pack(anchor="w", padx=10, pady=(2, 2))
+    ferramenta = tk.StringVar(value=FERRAMENTAS[0])
+    ttk.Combobox(esq, textvariable=ferramenta, values=FERRAMENTAS,
+                 state="readonly").pack(fill="x", padx=10)
+    grade = reg(tk.Frame(esq), "painel"); grade.pack(fill="x", padx=10, pady=4)
+    inicio_txt, fim_txt, marca_txt = tk.StringVar(), tk.StringVar(), tk.StringVar()
+    graus = tk.StringVar(value="90")
+    for col, (rot, var) in enumerate([("Início (mm:ss)", inicio_txt),
+                                      ("Fim (mm:ss)", fim_txt),
+                                      ("Marca d'água (texto)", marca_txt)]):
+        rotulo(grade, rot, "mudo", ("Segoe UI", 8)).grid(row=0, column=col, sticky="w", padx=2)
+        reg(tk.Entry(grade, textvariable=var, font=("Segoe UI", 9), width=14),
+            "log").grid(row=1, column=col, sticky="ew", padx=2)
+    rotulo(grade, "Girar (graus)", "mudo", ("Segoe UI", 8)).grid(row=0, column=3, sticky="w", padx=2)
+    ttk.Combobox(grade, textvariable=graus, values=["90", "180", "270"], state="readonly",
+                 width=6).grid(row=1, column=3, sticky="ew", padx=2)
+    for col in range(4): grade.grid_columnconfigure(col, weight=1)
+    desligar = tk.BooleanVar(value=False)
+    reg(tk.Checkbutton(esq, text="⏻ Desligar o PC ao terminar a fila (60s p/ cancelar)",
+                       variable=desligar, font=("Segoe UI", 9),
+                       selectcolor="#7b2dff"), "texto").pack(anchor="w", padx=10)
+    ferr_botoes = reg(tk.Frame(esq), "painel"); ferr_botoes.pack(fill="x", padx=10, pady=(2, 8))
+    botao(ferr_botoes, "⚡ APLICAR FERRAMENTA NA FILA",
+          lambda: aplicar_ferramenta_ui(), "destaque").pack(side="left")
+    botao(ferr_botoes, "👁 Prévia rápida (5s)",
+          lambda: previa_ui()).pack(side="left", padx=6)
 
     # --- painel da Freya ---
     freya_auto = tk.BooleanVar(value=True)
@@ -700,11 +1200,11 @@ def interface():
     cab = reg(tk.Frame(painel_freya), "painel"); cab.pack(fill="x")
     avatar_freya = None
     try:
-        avatar_freya = tk.PhotoImage(data=FREYA_AVATAR_B64).subsample(2, 2)  # ~80x110 transparente
-        tela_avatar = reg(tk.Canvas(cab, width=96, height=118, highlightthickness=0, bd=0), "painel")
+        avatar_freya = tk.PhotoImage(data=FREYA_AVATAR_B64).subsample(3, 3)  # transparente, compacto
+        tela_avatar = reg(tk.Canvas(cab, width=72, height=88, highlightthickness=0, bd=0), "painel")
         tela_avatar.pack(side="left", padx=4, pady=2)
-        brilho = tela_avatar.create_oval(10, 8, 86, 110, fill="", outline="#7b2dff", width=2)
-        item_avatar = tela_avatar.create_image(48, 60, image=avatar_freya)
+        brilho = tela_avatar.create_oval(8, 6, 64, 82, fill="", outline="#7b2dff", width=2)
+        item_avatar = tela_avatar.create_image(36, 45, image=avatar_freya)
         quadro = [0]
         def animar_avatar():
             try:
@@ -712,17 +1212,17 @@ def interface():
                     import math
                     quadro[0] += 1
                     dy = math.sin(quadro[0] / 9.0) * 3.5  # flutuação suave
-                    tela_avatar.coords(item_avatar, 48, 60 + dy)
+                    tela_avatar.coords(item_avatar, 36, 45 + dy)
                     pulso = 0.5 + 0.5 * math.sin(quadro[0] / 14.0)
-                    r = 36 + pulso * 4
-                    tela_avatar.coords(brilho, 48 - r, 59 - r * 1.35, 48 + r, 59 + r * 1.35)
+                    r = 27 + pulso * 3
+                    tela_avatar.coords(brilho, 36 - r, 44 - r * 1.35, 36 + r, 44 + r * 1.35)
                     tela_avatar.itemconfigure(brilho, width=1 + int(pulso * 2))
                 root.after(50, animar_avatar)
             except Exception: pass
         root.after(80, animar_avatar)
     except Exception: avatar_freya = None
     rotulo(cab, "Freya", fonte=("Segoe UI", 13, "bold")).pack(side="left")
-    rotulo(painel_freya, "Analiso cada vídeo e controlo as duas IAs (Real-ESRGAN + RIFE).", "mudo", ("Segoe UI", 9), wraplength=300, justify="left").pack(anchor="w", padx=8)
+    rotulo(painel_freya, "Analiso cada vídeo, controlo as duas IAs (Real-ESRGAN + RIFE) e escolho qualidade, velocidade e formato explicando cada escolha.", "mudo", ("Segoe UI", 9), wraplength=300, justify="left").pack(anchor="w", padx=8)
     reg(tk.Checkbutton(painel_freya, text="✨ Automático Freya", variable=freya_auto,
                        font=("Segoe UI", 11, "bold"), selectcolor="#7b2dff"), "texto").pack(anchor="w", padx=8, pady=1)
     decisoes_txt = tk.StringVar(value="Importe um vídeo e clique em Analisar. Desligue o Automático p/ ajustar na mão.")
@@ -736,15 +1236,19 @@ def interface():
         em_thread(trabalho)
     botao(painel_freya, "🔍 Analisar primeiro vídeo", analisar_primeiro).pack(anchor="w", padx=8, pady=3)
 
-    rotulo(dir_, "Melhoria (manual)", fonte=("Segoe UI", 12, "bold")).pack(anchor="w", padx=10, pady=4)
+    rotulo(dir_, "Melhoria (manual)", fonte=("Segoe UI", 12, "bold")).pack(anchor="w", padx=10, pady=2)
     resolucao = tk.StringVar(value="4K 3840"); preset = tk.StringVar(value="Preto profundo (HDR simulado)")
     anime = tk.BooleanVar(value=False); fps2x = tk.BooleanVar(value=False); usar_ia = tk.BooleanVar(value=True)
     denoise = tk.DoubleVar(value=2); nitidez = tk.DoubleVar(value=0.6)
     def campo(txt, var, valores):
         rotulo(dir_, txt, "mudo").pack(anchor="w", padx=10)
-        ttk.Combobox(dir_, textvariable=var, values=valores, state="readonly").pack(fill="x", padx=10, pady=(0, 4))
+        ttk.Combobox(dir_, textvariable=var, values=valores, state="readonly").pack(fill="x", padx=10, pady=(0, 2))
     campo("Resolução alvo:", resolucao, list(RESOLUCOES))
     campo("Preset de cor / HDR simulado:", preset, list(PRESETS_COR))
+    velocidade = tk.StringVar(value="Rápido (placa de vídeo)")
+    formato = tk.StringVar(value=FORMATOS[0])
+    campo("Velocidade:", velocidade, VELOCIDADES)
+    campo("Formato de saída:", formato, FORMATOS)
     for txt, var in [("Upscale com IA (Real-ESRGAN)", usar_ia), ("Vídeo anime/desenho", anime),
                      ("Dobrar FPS com IA (RIFE)", fps2x)]:
         reg(tk.Checkbutton(dir_, text=txt, variable=var, font=("Segoe UI", 10),
@@ -752,7 +1256,7 @@ def interface():
     for txt, var, mx in [("Redução de ruído", denoise, 6), ("Nitidez", nitidez, 1.5)]:
         rotulo(dir_, txt, "mudo").pack(anchor="w", padx=10)
         reg(tk.Scale(dir_, variable=var, from_=0, to=mx, resolution=0.1, orient="horizontal",
-                     relief="flat", width=9), "texto").pack(fill="x", padx=10)
+                     relief="flat", width=7), "texto").pack(fill="x", padx=10)
     barra_frame = reg(tk.Frame(root), "bg"); barra_frame.pack(fill="x", padx=12)
     barra = ttk.Progressbar(barra_frame, maximum=1.0)
     barra.pack(side="left", fill="x", expand=True)
@@ -768,14 +1272,66 @@ def interface():
     rotulo(root, "", "mudo").pack()  # respiro
     status_label = tk.Label(root, textvariable=status, font=("Segoe UI", 9))
     status_label.pack(anchor="w", padx=12)
-    logbox = reg(tk.Text(root, height=4, font=("Consolas", 9), relief="flat"), "log")
+    logbox = reg(tk.Text(root, height=3, font=("Consolas", 9), relief="flat"), "log")
     logbox.pack(fill="x", padx=12, pady=(4, 10))
     def log(msg):
         root.after(0, lambda: (logbox.insert("end", str(msg) + "\n"), logbox.see("end")))
     def opcoes():
         return dict(resolucao=resolucao.get(), preset=preset.get(), anime=anime.get(),
                     fps2x=fps2x.get(), usar_ia=usar_ia.get(), denoise=denoise.get(),
-                    nitidez=nitidez.get(), freya=freya_auto.get())
+                    nitidez=nitidez.get(), freya=freya_auto.get(),
+                    velocidade=velocidade.get(), formato=formato.get(),
+                    desligar=desligar.get(), inicio=inicio_txt.get(), fim=fim_txt.get(),
+                    marca=marca_txt.get(), graus=graus.get())
+    def confirmar_desligar():
+        return (not desligar.get()) or messagebox.askyesno(
+            APP_NOME, "⏻ O PC vai DESLIGAR sozinho 60 segundos depois que a fila "
+            "terminar (dá p/ cancelar com shutdown /a).\n\nContinuar assim?")
+    def garantir_ffmpeg(depois):
+        if ffmpeg(): depois(); return
+        if messagebox.askyesno(APP_NOME, "FFmpeg ainda não instalado. Baixar os motores agora?"):
+            em_thread(lambda: (instalar(), root.after(0, depois)))
+    def aplicar_ferramenta_ui():
+        if not fila: messagebox.showinfo(APP_NOME, "Importe vídeos primeiro."); return
+        f = ferramenta.get()
+        if f == "Juntar vídeos da fila" and len(fila) < 2:
+            messagebox.showinfo(APP_NOME, "Juntar precisa de pelo menos 2 vídeos na fila."); return
+        if f == "Marca d'água (texto)" and not marca_txt.get().strip():
+            messagebox.showinfo(APP_NOME, "Escreva o texto da marca d'água."); return
+        if f == "Cortar trecho":
+            try:
+                ini = _tempo_seg(inicio_txt.get()) or 0.0; fim = _tempo_seg(fim_txt.get())
+                if fim is not None and fim <= ini: raise ValueError("fim antes do início")
+            except ValueError as e:
+                messagebox.showinfo(APP_NOME, f"Corte inválido: {e}"); return
+        if f == "Legendas automáticas" and not (whisper_exe() and whisper_modelo()) \
+                and not sondar(fila[0]).get("legenda"):
+            if not messagebox.askyesno(APP_NOME,
+                    "Legendas automáticas transcrevem a fala no seu PC (Whisper local, "
+                    "português, sem upload). Na primeira vez baixa ~160 MB uma vez só.\n\nBaixar e gerar?"):
+                return
+        if not confirmar_desligar(): return
+        def comecar():
+            controle.update(pausar=False, cancelar=False)
+            em_thread(lambda: processar_ferramentas(
+                list(fila), saida.get(), f, opcoes(), log,
+                lambda p: root.after(0, lambda p=p: definir_progresso(p, f)),
+                controle, ao_status))
+        garantir_ffmpeg(comecar)
+    def previa_ui():
+        if not fila: messagebox.showinfo(APP_NOME, "Importe um vídeo primeiro."); return
+        def comecar():
+            destino = Path(saida.get()) / f"{fila[0].stem} - prévia Orion.mp4"
+            def trabalho():
+                try:
+                    previa_rapida(fila[0], destino, opcoes(), log, controle)
+                    root.after(0, lambda: abrir_pasta(destino.parent))
+                    if platform.system() == "Windows":
+                        root.after(0, lambda: os.startfile(destino))
+                except Exception as e:
+                    log(f"⚠ Prévia falhou: {e}")
+            em_thread(trabalho)
+        garantir_ffmpeg(comecar)
     def em_thread(fn):
         threading.Thread(target=fn, daemon=True).start()
     def instalar():
@@ -787,12 +1343,15 @@ def interface():
             if messagebox.askyesno(APP_NOME, "Motores ainda não instalados. Baixar agora (fontes oficiais)?"):
                 em_thread(lambda: (instalar(), converter())); return
             return
+        if not confirmar_desligar(): return
         controle.update(pausar=False, cancelar=False)
         for v in fila[:1]:
-            log(f"Estimativa honesta p/ 1º vídeo na RTX 2060: {estimativa(sondar(v), opcoes())} "
-                "(upscale IA é quadro a quadro; vídeo longo leva tempo).")
+            log(f"Estimativa honesta p/ 1º vídeo: {estimativa(sondar(v), opcoes())} "
+                "(upscale IA é quadro a quadro; vídeo longo leva tempo. "
+                "Sem IA ou modo Rápido é bem mais veloz).")
         em_thread(lambda: processar_lote(list(fila), saida.get(), opcoes(), log,
-                  lambda p: root.after(0, lambda p=p: definir_progresso(p, "Convertendo")), controle))
+                  lambda p: root.after(0, lambda p=p: definir_progresso(p, "Convertendo")),
+                  controle, ao_status))
     acoes = reg(tk.Frame(root), "bg"); acoes.pack(fill="x", padx=12, pady=(0, 12))
     botao(acoes, "⬇ Instalar motores", lambda: em_thread(instalar)).pack(side="left")
     botao(acoes, "▶ MELHORAR VÍDEOS", converter, "destaque").pack(side="left", padx=8)
@@ -908,8 +1467,12 @@ def interface():
                  bg=t["painel"], fg=t["mudo"]).pack(pady=(0, 8))
         texto = ("Melhora de vídeo com IA, 100% local no Windows.\n\n"
                  "🧠 Freya controla as duas IAs: Real-ESRGAN (upscale até 4K) "
-                 "e RIFE (dobrar FPS). Presets de cor com HDR simulado, "
-                 "lote sem limite e nuvens por pastas sincronizadas.\n\n"
+                 "e RIFE (dobrar FPS), e escolhe qualidade, velocidade e "
+                 "formato explicando cada escolha. Modo rápido codifica na "
+                 "placa de vídeo (NVIDIA/AMD/Intel). Ferramentas leves: "
+                 "cortar, juntar, tirar áudio, legendas automáticas, "
+                 "WhatsApp, girar, marca d'água, prévia de 5s e desligar "
+                 "o PC ao terminar a fila.\n\n"
                  "A atualização é silenciosa: o programa fecha, instala a "
                  "versão nova sem telas e reabre sozinho, substituindo a "
                  "antiga (sem duplicar no Windows) e preservando suas "
@@ -985,6 +1548,15 @@ def main():
     ap.add_argument("--sem-ia", action="store_true")
     ap.add_argument("--freya", action="store_true", help="Automático Freya: analisa cada vídeo e controla as duas IAs")
     ap.add_argument("--denoise", type=float, default=2); ap.add_argument("--nitidez", type=float, default=0.6)
+    ap.add_argument("--velocidade", default="Rápido (placa de vídeo)", choices=VELOCIDADES)
+    ap.add_argument("--formato", default=FORMATOS[0], choices=FORMATOS)
+    ap.add_argument("--ferramenta", choices=FERRAMENTAS,
+                    help="ferramenta leve na fila (sem IA): cortar/juntar/etc.")
+    ap.add_argument("--inicio", default=""); ap.add_argument("--fim", default="")
+    ap.add_argument("--marca", default=""); ap.add_argument("--graus", default="90")
+    ap.add_argument("--previa", action="store_true", help="gera prévia de 5s do 1º vídeo")
+    ap.add_argument("--desligar-ao-terminar", action="store_true",
+                    help="desliga o PC 60s após a fila terminar (shutdown /a cancela)")
     ap.add_argument("--instalar-motores", action="store_true")
     ap.add_argument("--nuvem", action="store_true", help="lista todas as nuvens e quais estão conectadas")
     ap.add_argument("--verificar-atualizacao", action="store_true", help="verifica se há versão nova no GitHub")
@@ -1002,11 +1574,22 @@ def main():
         return
     if args.instalar_motores: instalar_motores(); return
     if args.entrada:
-        if not motores_prontos(): instalar_motores()
+        videos = coletar_videos(args.entrada)
         op = dict(resolucao=args.resolucao, preset=args.preset, anime=args.anime,
                   fps2x=args.fps2x, usar_ia=not args.sem_ia, denoise=args.denoise,
-                  nitidez=args.nitidez, freya=args.freya)
-        processar_lote(coletar_videos(args.entrada), args.saida, op)
+                  nitidez=args.nitidez, freya=args.freya, velocidade=args.velocidade,
+                  formato=args.formato, desligar=args.desligar_ao_terminar,
+                  inicio=args.inicio, fim=args.fim, marca=args.marca, graus=args.graus)
+        if args.previa:
+            if not ffmpeg(): instalar_motores()
+            previa_rapida(videos[0], Path(args.saida) / f"{videos[0].stem} - prévia Orion.mp4", op)
+            return
+        if args.ferramenta:
+            if not ffmpeg(): instalar_motores()
+            processar_ferramentas(videos, args.saida, args.ferramenta, op)
+            return
+        if not motores_prontos(): instalar_motores()
+        processar_lote(videos, args.saida, op)
         return
     if platform.system() == "Windows":  # esconde console ao abrir com 2 cliques
         try:
