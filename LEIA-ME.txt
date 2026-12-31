@@ -1,7 +1,40 @@
-ORION VIDEO CONVERTER — v1.8, versão 29/12/2026 12:45 (somente Windows)
+ORION VIDEO CONVERTER — v1.9, versão 31/12/2026 (somente Windows)
 ==================================================================
-Melhora seus vídeos com IA, 100% no seu PC: sem upload, sem conta,
-sem telemetria, sem limite de lote. Originais nunca são alterados.
+Melhora seus vídeos com IA, 100% no seu PC: sem upload de vídeo, sem
+conta, sem telemetria, sem limite de lote. Originais nunca são
+alterados. Seus vídeos, quadros e áudios nunca saem do PC.
+
+NOVIDADE v1.9 — Freya na nuvem (conselho opcional, desligado por padrão)
+- No painel da Freya há uma caixinha nova, DESMARCADA: "☁ Freya na nuvem
+  (conselho opcional)". Separada do "✨ Automático Freya" local, que
+  continua como estava. Desmarcada, nada é enviado — zero rede.
+- Ligando a caixinha, aparece o aviso de privacidade completo e três
+  botões de ajuda ficam disponíveis (só agem no clique):
+  * "☁ Conselho de ajuste": manda SÓ os dados técnicos do primeiro
+    vídeo da fila (resolução, duração, FPS, codec) e o objetivo que você
+    escrever (ex.: "mandar no WhatsApp") — sem nome nem caminho do
+    arquivo — e a Freya sugere o melhor ajuste.
+  * "☁ Explicar erro": manda o texto do erro do log (caminhos do seu PC
+    são removidos antes) e ela explica em português simples.
+  * "☁ Revisar legenda com a Freya": você escolhe uma legenda .srt já
+    gerada no seu PC e ela revisa o TEXTO. O resultado só aparece na
+    tela/log para você aprovar: o arquivo original nunca é sobrescrito
+    sozinho.
+- É automático e gratuito: sem chave, sem conta e sem configurar nada
+  (a chave fica só no servidor do Orion). Limite honesto do serviço
+  gratuito: 30 pedidos por dia e 5 por minuto por instalação, texto de
+  até 12.000 caracteres por pedido. Um código anônimo da instalação
+  (que não identifica você) fica guardado no orion-video-config.json só
+  para esse limite. O serviço do Orion não guarda o texto enviado.
+- PRIVACIDADE, sem letra miúda: a conversão continua 100% local
+  (Real-ESRGAN, RIFE, FFmpeg e Whisper rodam no seu PC) e nenhum vídeo,
+  quadro ou áudio sai daqui, nunca. Só sai texto curto, só com a opção
+  ligada e só quando você clica num botão de ajuda. Desligou, acabou.
+- Sem internet ou com o limite do dia atingido, aparece um aviso em
+  português simples e a conversão segue normal — o conselho é um extra,
+  nunca um requisito.
+- A coluna de opções da direita agora rola (barra de rolagem + rodinha
+  do mouse), para nenhum controle ficar escondido em tela menor.
 
 NOVIDADE v1.8 — rápido de verdade + ferramentas leves
 - MODO RÁPIDO USANDO A PLACA DE VÍDEO: a codificação final agora roda no

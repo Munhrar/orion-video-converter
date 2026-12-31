@@ -12,7 +12,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Conferir sintaxe
-        run: python -m py_compile "Orion Video Converter.py"
+        run: python -m py_compile "Orion Video Converter.py" freya_nuvem_video.py
       - name: Instalar PyInstaller
         run: pip install pyinstaller pillow
       - name: Compilar .exe (PyInstaller, sem console, ícone Emblema Orion 3)
@@ -29,4 +29,4 @@ jobs:
         shell: pwsh
         run: |
           Compress-Archive -Path "dist\Orion Video Converter.exe" -DestinationPath "Orion-Video-Converter-Portatil.zip"
-          gh release create v1.8 --title "Orion Video Converter v1.8" --notes "Novidade: modo rápido de verdade — codificação na placa de vídeo (NVIDIA NVENC, AMD AMF ou Intel Quick Sync, detectada e testada; sem placa compatível, CPU rápida) e conversão direta sem IA sem extrair quadros. Ferramentas leves na fila: cortar trecho, juntar vídeos, tirar áudio, legendas automáticas (Whisper local em português, download opcional só ao usar), comprimir para WhatsApp, girar, marca d'água de texto, prévia rápida de 5s e desligar o PC ao terminar a fila (60s p/ cancelar). Freya escolhe qualidade, velocidade e formato explicando cada escolha. Fila com status por vídeo e remover selecionado. Mantém atualização silenciosa, nuvens visíveis, .vob, arrastar e soltar, menu Arquivo/Opções/Ajuda e porcentagem grande. Windows apenas." "dist-instalador\Orion-Video-Converter-Instalador.exe" "Orion-Video-Converter-Portatil.zip"
+          gh release create v1.9 --title "Orion Video Converter v1.9" --notes "Novidade: Freya na nuvem — conselho de texto opcional, DESLIGADO por padrão, grátis, automático e sem chave nem conta para você (a chave fica só no servidor). Com a opção ligada e só ao clicar, ela sugere o melhor ajuste pelos dados técnicos do vídeo, explica um erro em português simples e revisa o texto de uma legenda já gerada no seu PC. A conversão continua 100% local: nenhum vídeo, quadro ou áudio sai do seu PC, nunca — só texto curto, com limite gratuito de pedidos por dia e aviso de privacidade ao ligar. Sem internet ou com o limite atingido, ela avisa em português simples e a conversão segue normal. Mantém tudo da v1.8: modo rápido na placa de vídeo, ferramentas leves, legendas automáticas locais, atualização silenciosa, nuvens visíveis, arrastar e soltar e menu Arquivo/Opções/Ajuda. Windows apenas." "dist-instalador\Orion-Video-Converter-Instalador.exe" "Orion-Video-Converter-Portatil.zip"

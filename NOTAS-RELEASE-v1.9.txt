@@ -1,0 +1,5 @@
+Orion Video Converter v1.9
+
+Novidade: Freya na nuvem — conselho de texto opcional, DESLIGADO por padrão, grátis, automático e sem chave nem conta para você (a chave fica só no servidor). Com a opção ligada e só ao clicar, ela sugere o melhor ajuste pelos dados técnicos do vídeo, explica um erro em português simples e revisa o texto de uma legenda já gerada no seu PC. A conversão continua 100% local: nenhum vídeo, quadro ou áudio sai do seu PC, nunca — só texto curto, com limite gratuito de pedidos por dia e aviso de privacidade ao ligar. Sem internet ou com o limite atingido, ela avisa em português simples e a conversão segue normal. Mantém tudo da v1.8: modo rápido na placa de vídeo, ferramentas leves, legendas automáticas locais, atualização silenciosa, nuvens visíveis, arrastar e soltar e menu Arquivo/Opções/Ajuda. Windows apenas.
+
+(Estas notas já estão embutidas no workflow build-windows.yml, no comando gh release create v1.9.)

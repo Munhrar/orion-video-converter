@@ -13,15 +13,22 @@ escolhe qualidade, velocidade e formato explicando cada escolha.
 Atualização silenciosa via GitHub Releases (fecha, instala sem telas e
 reabre sozinho); nuvens sempre visíveis (as não
 instaladas aparecem apagadas, com aviso). Sem telemetria, sem upload de
-vídeo, sem limite de lote. Originais intactos.
+vídeo, sem limite de lote. Originais intactos. Freya na nuvem (v1.9):
+conselho de texto opcional, desligado por padrão, sem chave p/ o cliente;
+só dados técnicos/erro/legenda em texto, sob clique — vídeo nunca sai.
 """
 import argparse, base64, hashlib, json, os, platform, re, shutil, subprocess
 import sys, tempfile, threading, time, urllib.request, webbrowser, zipfile
 from pathlib import Path
 
+try:  # módulo ao lado do .py; no .exe o PyInstaller embute junto
+    import freya_nuvem_video as fnv
+except ImportError:  # cópia antiga sem o módulo: app abre igual, sem nuvem
+    fnv = None
+
 APP_NOME = "Orion Video Converter"
-VERSAO = "29/12/2026 12:45"
-VERSAO_APP = "1.8"  # versão da release (comparada na atualização automática)
+VERSAO = "31/12/2026"
+VERSAO_APP = "1.9"  # versão da release (comparada na atualização automática)
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 MOTORES = BASE / "motores-orion-video"
 CONFIG = BASE / "orion-video-config.json"
@@ -1093,7 +1100,24 @@ def interface():
 
     corpo = reg(tk.Frame(root), "bg"); corpo.pack(fill="both", expand=True, padx=12, pady=10)
     esq = reg(tk.Frame(corpo), "painel"); esq.pack(side="left", fill="both", expand=True)
-    dir_ = reg(tk.Frame(corpo, width=330), "painel"); dir_.pack(side="right", fill="y", padx=(10, 0))
+    # coluna direita rolável: o painel da Freya (com o conselho na nuvem)
+    # + Melhoria manual não cabem mais numa tela só sem esconder controle
+    dir_fora = reg(tk.Frame(corpo, width=346), "painel")
+    dir_fora.pack(side="right", fill="y", padx=(10, 0))
+    dir_canvas = reg(tk.Canvas(dir_fora, width=330, highlightthickness=0, bd=0), "painel")
+    rolagem_dir = ttk.Scrollbar(dir_fora, orient="vertical", command=dir_canvas.yview)
+    dir_canvas.configure(yscrollcommand=rolagem_dir.set)
+    rolagem_dir.pack(side="right", fill="y")
+    dir_canvas.pack(side="left", fill="both", expand=True)
+    dir_ = reg(tk.Frame(dir_canvas, width=330), "painel")
+    dir_canvas.create_window((0, 0), window=dir_, anchor="nw", width=330)
+    dir_.bind("<Configure>",
+              lambda _e: dir_canvas.configure(scrollregion=dir_canvas.bbox("all")))
+    def _rodinha_dir(e):
+        alvo = root.winfo_containing(e.x_root, e.y_root)
+        if alvo is not None and str(alvo).startswith(str(dir_)):
+            dir_canvas.yview_scroll(-1 if e.delta > 0 else 1, "units")
+    root.bind_all("<MouseWheel>", _rodinha_dir)
 
     rotulo(esq, "Vídeos na fila (lote sem limite)", fonte=("Segoe UI", 12, "bold")).pack(anchor="w", padx=10, pady=8)
     lista = reg(tk.Listbox(esq, font=("Segoe UI", 10), relief="flat", height=3), "log")
@@ -1235,6 +1259,98 @@ def interface():
             root.after(0, lambda: decisoes_txt.set(txt)); log("🧠 Freya: " + " | ".join(motivos))
         em_thread(trabalho)
     botao(painel_freya, "🔍 Analisar primeiro vídeo", analisar_primeiro).pack(anchor="w", padx=8, pady=3)
+
+    # --- Freya na nuvem: SÓ conselho de texto, opcional, DESLIGADO por
+    # padrão e separado do Automático local. A conversão continua 100%
+    # local; nenhum vídeo/quadro/áudio sai do PC, nunca. Só texto curto
+    # (dados técnicos, erro ou legenda) sai, e só no clique, com a
+    # caixinha ligada. Sem chave/conta p/ o cliente (chave só no servidor).
+    freya_nuvem = tk.BooleanVar(value=False)
+    objetivo_nuvem = tk.StringVar(value="")
+    botoes_nuvem = []
+    def mostrar_resposta_nuvem(txt):
+        decisoes_txt.set(txt if len(txt) <= 700 else txt[:700] + "… (resposta completa no log abaixo)")
+        log("☁ Freya na nuvem: " + txt)
+    def pedir_nuvem(chamada):
+        # chamada() roda em thread e devolve o texto da resposta/erro.
+        if fnv is None:
+            decisoes_txt.set("O módulo da Freya na nuvem não veio nesta cópia do programa. A conversão continua normal, 100% no seu PC.")
+            return
+        if not freya_nuvem.get():
+            decisoes_txt.set("O conselho da Freya na nuvem está desligado, então nada foi enviado. Ligue a caixinha ☁ acima se quiser pedir.")
+            return
+        decisoes_txt.set("☁ Pedindo conselho à Freya na nuvem… (só texto, sem vídeo)")
+        def trabalho():
+            try: resposta = chamada()
+            except fnv.FreyaNuvemErro as e: resposta = str(e)  # já em português simples
+            except Exception: resposta = ("Não consegui falar com a Freya na nuvem agora. "
+                                          "Sua conversão continua normal, 100% no seu PC.")
+            root.after(0, lambda: mostrar_resposta_nuvem(resposta))
+        em_thread(trabalho)
+    def conselho_nuvem():
+        if not fila: decisoes_txt.set("Importe um vídeo primeiro."); return
+        video, objetivo = fila[0], objetivo_nuvem.get()
+        pedir_nuvem(lambda: fnv.conselho_video(
+            fnv.montar_dados_tecnicos(sondar(video), objetivo),
+            ativa=freya_nuvem.get(), caminho_config=CONFIG))
+    def erro_nuvem():
+        linhas = [l for l in logbox.get("1.0", "end").splitlines() if l.strip()]
+        texto_erro = "\n".join(linhas[-8:])
+        if not texto_erro:
+            decisoes_txt.set("Ainda não há erro no log para explicar."); return
+        pedir_nuvem(lambda: fnv.explicar_erro_video(
+            texto_erro, ativa=freya_nuvem.get(), caminho_config=CONFIG))
+    def legenda_nuvem():
+        caminho = filedialog.askopenfilename(
+            title="Escolha a legenda (.srt) gerada no seu PC",
+            filetypes=[("Legenda", "*.srt"), ("Todos os arquivos", "*.*")])
+        if not caminho: return
+        try: texto = Path(caminho).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            decisoes_txt.set("Não consegui ler essa legenda. Nada foi enviado."); return
+        # Só mostra a revisão p/ a pessoa aprovar: o .srt original nunca
+        # é sobrescrito sozinho.
+        pedir_nuvem(lambda: fnv.revisar_legenda(
+            texto, ativa=freya_nuvem.get(), caminho_config=CONFIG))
+    def alternar_freya_nuvem():
+        ligada = freya_nuvem.get()
+        if fnv is not None: fnv.definir_freya_nuvem_ativa(ligada)
+        for b in botoes_nuvem:
+            b.configure(state="normal" if ligada else "disabled")
+        if ligada:
+            log("☁ Freya na nuvem LIGADA (só conselho de texto, sob clique; vídeo nunca sai do PC).")
+            if fnv is not None: messagebox.showinfo(APP_NOME, fnv.AVISO_PRIVACIDADE_FREYA_NUVEM)
+        else:
+            log("☁ Freya na nuvem desligada: nada é enviado.")
+    if fnv is not None:
+        reg(tk.Checkbutton(painel_freya, text="☁ Freya na nuvem (conselho opcional)",
+                           variable=freya_nuvem, command=alternar_freya_nuvem,
+                           font=("Segoe UI", 9), selectcolor="#7b2dff"),
+            "texto").pack(anchor="w", padx=8, pady=(4, 0))
+        # resumo curto no painel; o aviso completo aparece ao ligar a
+        # caixinha (messagebox) e fica no Sobre/LEIA-ME
+        rotulo(painel_freya, "Desligado por padrão. A conversão é 100% no seu PC: "
+               "vídeo, quadro e áudio nunca saem. Ligando e clicando, só texto "
+               "curto (dados técnicos, erro ou legenda) vai ao serviço do Orion, "
+               "grátis e sem chave. Ao ligar, você vê o aviso completo de privacidade.",
+               "mudo", ("Segoe UI", 8), wraplength=290,
+               justify="left").pack(anchor="w", padx=8)
+        rotulo(painel_freya, "Seu objetivo (opcional, ex.: mandar no WhatsApp):",
+               "mudo", ("Segoe UI", 8)).pack(anchor="w", padx=8, pady=(4, 0))
+        reg(tk.Entry(painel_freya, textvariable=objetivo_nuvem,
+                     font=("Segoe UI", 9)), "log").pack(fill="x", padx=8)
+        linha_nuvem = reg(tk.Frame(painel_freya), "painel")
+        linha_nuvem.pack(anchor="w", padx=8, pady=2)
+        for rotulo_botao, acao in [("☁ Conselho de ajuste", conselho_nuvem),
+                                   ("☁ Explicar erro", erro_nuvem)]:
+            b = botao(linha_nuvem, rotulo_botao, acao)
+            b.configure(state="disabled", font=("Segoe UI", 9, "bold"), padx=8, pady=5)
+            b.pack(side="left", padx=(0, 4))
+            botoes_nuvem.append(b)
+        b = botao(painel_freya, "☁ Revisar legenda com a Freya", legenda_nuvem)
+        b.configure(state="disabled", font=("Segoe UI", 9, "bold"), padx=8, pady=5)
+        b.pack(anchor="w", padx=8, pady=(0, 4))
+        botoes_nuvem.append(b)
 
     rotulo(dir_, "Melhoria (manual)", fonte=("Segoe UI", 12, "bold")).pack(anchor="w", padx=10, pady=2)
     resolucao = tk.StringVar(value="4K 3840"); preset = tk.StringVar(value="Preto profundo (HDR simulado)")
@@ -1477,7 +1593,11 @@ def interface():
                  "versão nova sem telas e reabre sozinho, substituindo a "
                  "antiga (sem duplicar no Windows) e preservando suas "
                  "configurações e os motores já baixados.\n\n"
-                 "Sem telemetria, sem upload: seus vídeos não saem do PC.")
+                 "Sem telemetria e sem upload de vídeo: seus vídeos, "
+                 "quadros e áudios nunca saem do PC. O conselho opcional "
+                 "da Freya na nuvem (desligado por padrão, grátis e sem "
+                 "chave) envia só texto — dados técnicos, erro ou legenda "
+                 "— quando você liga a opção e clica num botão de ajuda.")
         tk.Label(jan, text=texto, font=("Segoe UI", 10), bg=t["painel"], fg=t["texto"],
                  wraplength=410, justify="left").pack(padx=18)
         linha = tk.Frame(jan, bg=t["painel"]); linha.pack(pady=12)
@@ -1504,6 +1624,9 @@ def interface():
     barra_menu.add_cascade(label="Arquivo", menu=m_arquivo)
     m_opcoes = tk.Menu(barra_menu, tearoff=0)
     m_opcoes.add_checkbutton(label="✨ Automático Freya", variable=freya_auto)
+    if fnv is not None:
+        m_opcoes.add_checkbutton(label="☁ " + fnv.ROTULO_OPCAO_NUVEM,
+                                 variable=freya_nuvem, command=alternar_freya_nuvem)
     m_tema = tk.Menu(m_opcoes, tearoff=0)
     for nome_tema in TEMAS:
         m_tema.add_radiobutton(label=nome_tema, variable=tema, value=nome_tema)

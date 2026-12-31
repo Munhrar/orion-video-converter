@@ -1,84 +1,106 @@
-<img src="banner.png" width="100%">
-
-<p align="center"><strong>Melhora vídeos com IA 100% local no Windows</strong> — upscale quadro a quadro até 2K/4K, HDR simulado, dobrar FPS, lote sem limite e nuvens sincronizadas.<br>Nada sai do seu PC: sem conta, sem assinatura, sem telemetria.</p>
-
 <p align="center">
-  <a href="https://github.com/Munhrar/orion-video-converter/releases/download/v1.7/Orion-Video-Converter-Instalador.exe"><strong>⬇️ Baixar o instalador (.exe)</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/Munhrar/orion-video-converter/releases/download/v1.7/Orion-Video-Converter-Portatil.zip"><strong>⬇️ Baixar o portátil (.zip)</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/Munhrar/orion-video-converter/releases">Todas as versões</a>
+  <img src="banner.png" alt="Orion Video Converter" width="100%">
 </p>
 
----
+<p align="center">
+  <img src="logo.png" alt="Emblema Orion" width="96">
+</p>
 
-## ✨ O que ele faz
+# Orion Video Converter
 
-- **Porcentagem nas barras (novo na v1.7)** — contador de porcentagem nas barras de progresso.
-- **Atualização silenciosa** — o app fecha o cliente, instala a nova versão sem telas e **reabre sozinho** já atualizado.
-- **Mais formatos** — suporte a **.vob** (DVD) e outros formatos de vídeo.
-- **Arrastar e soltar nativo** — arraste vídeos ou pastas do Windows direto para a janela do app.
-- **Título limpo** — a versão aparece só em **Ajuda → Sobre**.
-- **Menu Arquivo/Opções/Ajuda** — com **Atualizações** e **Sobre**, sem chip de versão na tela.
-- **Avatar Freya transparente animado** — a Freya controla os motores Real-ESRGAN + RIFE para você.
-- **Upgrade limpo** — o instalador atualiza por cima das versões anteriores (mesmo GUID), sem duplicar o programa.
-- **Todas as nuvens visíveis com aviso** — OneDrive, Google Drive, Dropbox, MEGA, pCloud, Proton Drive, Box e iCloud aparecem na interface, com aviso quando a pasta sincronizada não é encontrada.
-- **Upscale com IA quadro a quadro** — Real-ESRGAN (ncnn/Vulkan, roda na sua placa de vídeo), modelo normal ou anime, para **Full HD, 2K, 4K, 2x ou 4x**.
-- **Limpeza de imagem** — redução de ruído (denoise) e nitidez ajustáveis.
-- **Presets de cor** — Cinema, Vivo, Preto profundo, HDR vivo e Noite limpa. O "HDR" aqui é **HDR simulado** (realce de contraste/cor), não HDR10 de verdade — vídeo SDR não vira HDR real por mágica.
-- **Dobrar FPS** — interpolação de quadros com RIFE (ncnn), para deixar o movimento mais suave.
-- **Áudio preservado** — a trilha original é mantida no vídeo final.
-- **Lote sem limite** — importe uma pasta inteira, pause/cancele quando quiser; ele **pula os já feitos** e **nunca altera os originais**.
-- **Nuvens sem senha** — trabalha direto nas pastas sincronizadas das nuvens acima. Nenhuma senha é pedida; acesso via OAuth exigiria um Client ID próprio do usuário.
+Melhora de vídeo com IA **100% local no Windows**: upscale quadro a quadro
+(Real-ESRGAN), aumento de FPS (RIFE), redução de ruído, nitidez e HDR
+simulado — sem limite de lote e com os originais sempre intactos.
+**Seus vídeos, quadros e áudios nunca saem do seu PC.**
 
-## ⬇️ Como baixar e usar
+## Novidade da v1.9 — Freya na nuvem (opcional, desligada por padrão)
 
-1. Baixe o **[instalador](https://github.com/Munhrar/orion-video-converter/releases/download/v1.7/Orion-Video-Converter-Instalador.exe)** (atalhos + desinstalador, upgrade limpo) **ou** o **[portátil](https://github.com/Munhrar/orion-video-converter/releases/download/v1.7/Orion-Video-Converter-Portatil.zip)** (descompacte e abra o `.exe`).
-2. Na **primeira execução**, o app baixa os motores (Real-ESRGAN, RIFE e FFmpeg) das **fontes oficiais**, conferindo o **SHA-256** de cada um. Depois disso, funciona offline.
-3. Arraste vídeos ou uma pasta para a janela, escolha resolução/preset e clique em converter. Pronto.
+No painel da Freya há uma caixinha nova, **desmarcada**:
+**"☁ Freya na nuvem (conselho opcional)"** — separada do
+"✨ Automático Freya" local, que continua como estava.
 
-> ⚠️ **Aviso do SmartScreen:** o instalador não tem assinatura digital paga, então o Windows pode mostrar "O Windows protegeu o computador". É o aviso padrão para programas independentes novos: clique em **Mais informações → Executar assim mesmo**. O código-fonte está aberto aqui neste repositório e o `.exe` é gerado publicamente pelo GitHub Actions (aba *Actions*), sem nada escondido.
+- **Automática e gratuita, sem chave e sem conta para você**: nada para
+  criar, colar ou configurar. A chave fica só no servidor do Orion.
+- Ligando a caixinha, você vê o **aviso de privacidade completo** e três
+  botões de ajuda ficam disponíveis — eles só agem **quando você clica**:
+  - **☁ Conselho de ajuste** — envia só os dados técnicos do vídeo
+    (resolução, duração, FPS, codec) e o objetivo que você escrever
+    (ex.: "mandar no WhatsApp"), sem nome nem caminho do arquivo, e a
+    Freya sugere o melhor ajuste.
+  - **☁ Explicar erro** — envia o texto do erro do log (caminhos do seu
+    PC são removidos antes) e ela explica em português simples.
+  - **☁ Revisar legenda com a Freya** — você escolhe uma legenda `.srt`
+    já gerada no seu PC e ela revisa o texto. O resultado aparece na
+    tela/log para você aprovar; o arquivo original **nunca** é
+    sobrescrito sozinho.
+- **Privacidade, sem letra miúda**: a conversão continua 100% local
+  (Real-ESRGAN, RIFE, FFmpeg e Whisper rodam no seu PC). Nenhum vídeo,
+  quadro ou áudio é enviado, nunca. Só sai texto curto, só com a opção
+  ligada e só no clique. Desmarcou a caixinha, nada é enviado.
+- **Limites honestos do serviço gratuito**: 30 pedidos por dia e 5 por
+  minuto por instalação, texto de até 12.000 caracteres por pedido. Um
+  código anônimo da instalação (que não identifica você) fica no
+  `orion-video-config.json` só para esse limite; o serviço do Orion não
+  guarda o texto enviado. Sem internet ou com o limite atingido, o app
+  avisa em português simples e a conversão segue normal — o conselho é
+  um extra, nunca um requisito.
 
-## 🖥️ Requisitos
+## O que ele faz
 
-- Windows 10 ou 11 (64 bits).
-- Placa de vídeo com suporte a **Vulkan** (recomendado para o upscale ser rápido; sem GPU compatível, o processo fica bem mais lento).
-- Espaço em disco para os motores (1ª execução) e para os vídeos gerados — 4K ocupa bastante.
-- Internet só na primeira execução, para baixar os motores oficiais (e para a atualização automática conferir novidades).
+- **Upscale com IA** quadro a quadro na placa de vídeo (Real-ESRGAN
+  ncnn/Vulkan, qualquer marca): Full HD / 2K / 4K / 2x / 4x, modelo
+  normal ou anime.
+- **Modo rápido de verdade**: a codificação final roda no encoder da
+  placa — NVIDIA (NVENC), AMD (AMF) ou Intel (Quick Sync), detectado e
+  testado; sem placa compatível, cai para CPU rápida. Sem IA, a
+  conversão é direta, sem extrair quadros.
+- **Dobrar FPS com IA** (RIFE): 24→48, 30→60 etc.
+- **Freya (Automático local)**: analisa cada vídeo, controla as duas IAs
+  e escolhe qualidade, velocidade e formato explicando cada escolha.
+- **Ferramentas leves na fila inteira** (só FFmpeg + placa): cortar
+  trecho, juntar vídeos, tirar áudio, comprimir para WhatsApp, girar,
+  marca d'água de texto, prévia rápida de 5s, legendas automáticas em
+  português com Whisper 100% local e desligar o PC ao terminar a fila.
+- **Lote sem limite**: importe vídeos soltos ou a pasta toda (com
+  subpastas), arraste e solte na janela, acompanhe status e porcentagem
+  por vídeo, pause/cancele quando quiser.
+- **Nuvens visíveis**: OneDrive, Google Drive, Dropbox, MEGA, pCloud,
+  Proton Drive, Box e iCloud Drive aparecem sempre na tela; a instalada
+  e logada no Windows fica ativa para importar/enviar pela pasta
+  sincronizada, sem login extra dentro do app e sem senha.
+- **Atualização silenciosa**: havendo versão nova, o app baixa o
+  instalador, fecha, instala sem telas e reabre sozinho já atualizado,
+  preservando configurações e motores já baixados.
+- Formatos: `.mp4`, `.mkv`, `.mov`, `.avi`, `.webm`, `.m4v`, `.mpg`,
+  `.mpeg`, `.wmv`, `.ts`, `.vob`, `.m2ts`, `.mts`, `.flv`, `.3gp`,
+  `.ogv`, `.rmvb`. Saída em MP4 ou MKV, áudio original preservado.
 
-## 🔒 Privacidade
+## Avisos honestos
 
-- Processamento **100% local**: seus vídeos não são enviados para servidor nenhum.
-- **Sem telemetria**, sem conta, sem rastreamento.
-- As nuvens são acessadas só pelas pastas que o cliente oficial de cada serviço já sincroniza no seu PC.
+- **"HDR" é simulado** por tratamento de cor (pretos profundos,
+  contraste, cor viva). Não é HDR de câmera nem gera HDR10/Dolby Vision.
+- **Upscale com IA leva tempo**: é quadro a quadro. Numa RTX 2060, um
+  vídeo de 1 minuto em 1080p→4K pode levar de vários minutos a dezenas
+  de minutos. Teste com um clipe curto primeiro; o app estima antes.
+- Na primeira vez, os motores de IA são baixados de fontes oficiais com
+  conferência SHA-256 (~500 MB no total com o RIFE). O Whisper das
+  legendas baixa ~160 MB uma única vez, só se você usar o recurso.
+- O Windows SmartScreen pode avisar na primeira instalação, por o
+  instalador não ter assinatura paga: "Mais informações" →
+  "Executar assim mesmo".
 
-## ⚠️ Limites honestos
+## Como usar
 
-- **HDR simulado ≠ HDR10**: é um realce visual, não metadados HDR reais.
-- Upscale com IA **reconstrói detalhe plausível** — não recupera informação que nunca existiu na gravação.
-- Vídeo longo em 4K leva tempo (quadro a quadro) e gera arquivo grande. Comece por um trecho curto para calibrar.
-- Dobrar FPS pode gerar artefatos em movimentos muito rápidos ou cortes bruscos.
+1. Baixe o **instalador** ou o **portátil** na página de Releases e abra
+   o Orion Video Converter.
+2. Na primeira vez, clique em **Instalar motores** (download oficial
+   com SHA-256 conferido).
+3. **Importar pasta toda** ou adicione vídeos (ou arraste para a janela).
+4. Deixe o **Automático Freya** decidir, ou ajuste na mão em
+   "Melhoria (manual)" — a coluna da direita rola com a rodinha do mouse.
+5. **MELHORAR VÍDEOS** — o resultado vai para a pasta de saída escolhida.
 
-## 🧑‍💻 Rodando do código-fonte
+## Licenças dos motores
 
-O app usa **só a biblioteca padrão do Python** (tkinter/ttk) — nenhuma dependência para instalar:
-
-```bat
-python "Orion Video Converter.py"
-```
-
-O executável da release é gerado pelo workflow [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml) (PyInstaller + Inno Setup, no `windows-2022` do GitHub Actions).
-
-## 📄 Documentação
-
-Veja o [`LEIA-ME.txt`](LEIA-ME.txt) para o guia completo, incluindo as fontes da pesquisa dos motores.
-
-## 🙏 Créditos
-
-- [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) — upscale com IA
-- [RIFE](https://github.com/hzwer/Practical-RIFE) — interpolação de quadros
-- [FFmpeg](https://ffmpeg.org/) — leitura/escrita de vídeo e áudio
-
-## 📜 Licença
-
-[MIT](LICENSE) — use, copie e modifique à vontade, mantendo o aviso de copyright.
+Real-ESRGAN BSD-3-Clause; RIFE ncnn MIT; FFmpeg LGPL/GPL (build
+gyan.dev). Código do Orion Video Converter: original.
